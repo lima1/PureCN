@@ -376,8 +376,8 @@ ss) {
             pch = 20,
             ylim = c(
                    min(
-                        log2(.calcExpectedRatio(-0.1, purity, ploidy)),
-                        quantile(logRatio$log.ratio, probs = 0.0001)),
+                        suppressWarnings(log2(.calcExpectedRatio(-0.1, purity, ploidy))),
+                        quantile(logRatio$log.ratio, probs = 0.0001), na.rm = TRUE),
                    max(
                         max(segment.log.ratio*1.1),
                         quantile(logRatio$log.ratio, probs = 1 - 0.0001))
