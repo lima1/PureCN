@@ -61,20 +61,30 @@ test_that("Copy number of allosomes in male samples is calculated", {
     tumor <- readCoverageFile(ex$files$tumor)
     log.ratio <- calculateLogRatio(readCoverageFile(ex$files$normal), tumor)
     idx <- match(allo$target, as.character(tumor))
-    .run <- function(log.ratio) {
+    .run <- function(log.ratio, normal = ex$files$normal,
+        tumor = ex$files$tumor) {
         set.seed(123)
-        runAbsoluteCN(normal.coverage.file = ex$files$normal,
-            tumor.coverage.file = ex$files$tumor, log.ratio = log.ratio,
+        runAbsoluteCN(normal.coverage.file = normal,
+            tumor.coverage.file = tumor, log.ratio = log.ratio,
             interval.file = ex$files$intervals,
             candidates = purecn.example.output$candidates, genome = "hg19",
             test.purity = seq(0.4, 0.7, by = 0.05), min.ploidy = 1.5,
             max.ploidy = 2.4, max.candidate.solutions = 1, plot.cnv = FALSE)
     }
-    # first pass: allosomes are not used for purity and ploidy
+    # reference: the same data without any allosome intervals
+    ext <- function(f) system.file("extdata", f, package = "PureCN")
+    ret0 <- .run(log.ratio[-idx], normal = ext("example_normal.txt.gz"),
+        tumor = ext("example_tumor.txt.gz"))
+    s0 <- ret0$results[[1]]
+
+    # first pass: allosomes do not change purity and ploidy
     log.ratio[idx] <- 0
     ret <- .run(log.ratio)
     expect_equal(ret$input$sex, "M")
+    expect_equal(ret$input$sex.reference, "M")
     s <- ret$results[[1]]
+    expect_equal(s$purity, s0$purity)
+    expect_equal(s$ploidy, s0$ploidy)
 
     # second pass: log-ratios expected for the fitted purity and ploidy
     D <- s$purity * s$ploidy + 2 * (1 - s$purity)
@@ -84,21 +94,38 @@ test_that("Copy number of allosomes in male samples is calculated", {
         rnorm(nrow(allo), sd = 0.05)
     ret2 <- .run(log.ratio)
     s2 <- ret2$results[[1]]
-    expect_equal(s2$purity, s$purity)
-    expect_equal(s2$ploidy, s$ploidy)
-    expect_equal(nrow(s2$seg.allosome), 5)
+    expect_equal(s2$purity, s0$purity)
+    expect_equal(s2$ploidy, s0$ploidy)
+
+    # allosome segments are appended, all per-segment data are aligned
+    n0 <- nrow(s0$seg)
+    expect_equal(nrow(s2$seg), n0 + 5)
+    expect_equal(s2$seg$N, c(rep(2, n0), 2, 1, 1, 1, 1))
+    expect_equal(s2$seg$C[seq_len(n0)], s0$seg$C)
+    expect_equal(length(s2$ML.C), nrow(s2$seg))
+    expect_equal(nrow(s2$C.posterior), nrow(s2$seg))
+    expect_equal(nrow(s2$C.likelihood), nrow(s2$seg))
+    expect_equal(length(s2$log.ratio.offset), nrow(s2$seg))
     expect_equal(s2$gene.calls[names(target.C), "C"], as.vector(target.C))
+    expect_true(all(s2$gene.calls[names(target.C), "seg.id"] > n0))
+    expect_equal(s2$gene.calls[rownames(s0$gene.calls), "C"], s0$gene.calls$C)
     calls <- callAlterations(ret2, all.genes = TRUE)
     expect_equal(calls["XGENE0", "type"], "DELETION")
+    expect_true(all(c("chrX", "chrY") %in%
+        as.character(seqnames(ret2$input$log.ratio))))
+    expect_null(ret2$input$allosome)
+
+    # downstream functions handle the allosome segments
+    expect_silent(plotAbs(ret2, 1, type = "hist"))
 
     # with a female reference, chrY is skipped
-    seg <- PureCN:::.segmentAllosomes(ret2$input$allosome, "M", "F", "hg19",
-        ret2$input$chr.hash, "s")
-    expect_true(all(seg$N.ref == 2))
-    expect_false(any(seg$chrom == 24))
-    # nothing to do for female samples or unknown sex
-    expect_null(PureCN:::.segmentAllosomes(ret2$input$allosome, "F", NA,
-        "hg19", ret2$input$chr.hash, "s"))
-    expect_null(PureCN:::.segmentAllosomes(ret2$input$allosome, "?", NA,
-        "hg19", ret2$input$chr.hash, "s"))
+    seg <- PureCN:::.separateAllosomeSegments(s2$seg[, 1:6], "M", "F",
+        tumor, log.ratio, "hg19", ret2$input$chr.hash)
+    expect_true(all(seg$allosome$N.ref == 2))
+    expect_false(any(seg$allosome$chrom == 24))
+    # nothing to do for female samples or unknown reference
+    expect_null(PureCN:::.separateAllosomeSegments(s2$seg[, 1:6], "F", NA,
+        tumor, log.ratio, "hg19", ret2$input$chr.hash)$allosome)
+    expect_null(PureCN:::.separateAllosomeSegments(s2$seg[, 1:6], "M", NA,
+        tumor, log.ratio, "hg19", ret2$input$chr.hash)$allosome)
 })

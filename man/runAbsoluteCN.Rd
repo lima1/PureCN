@@ -118,10 +118,11 @@ hg18, hg19 and hg38.}
 \code{\link{getSexFromCoverage}} function and default parameters.  Default
 parameters might not work well with every assay and might need to be tuned.
 If set to diploid, then PureCN will assume all chromosomes are diploid and
-will not try to detect sex. In male samples, sex chromosomes are not used
-for purity and ploidy estimation; their copy numbers are calculated from
-the log-ratios after fitting purity and ploidy, with the pseudoautosomal
-regions treated as diploid (requires \code{genome} hg19 or hg38).}
+will not try to detect sex. In male samples, sex chromosomes are segmented
+with all other chromosomes, but not used for purity and ploidy estimation;
+their copy numbers are calculated from the log-ratios after fitting purity
+and ploidy, with the pseudoautosomal regions treated as diploid (requires
+\code{genome} hg19 or hg38).}
 
 \item{fun.filterVcf}{Function for filtering variants. Expected output is a
 list with elements \code{vcf} (\code{CollapsedVCF}), flag
@@ -351,9 +352,9 @@ use parallelization for fitting local optima.}
 \value{
 A list with elements \item{candidates}{Results of the grid search.}
 \item{results}{All local optima, sorted by final rank. In male samples,
-each solution also contains \code{seg.allosome}, the sex chromosome
-segments with copy numbers, and its \code{gene.calls} include sex
-chromosome genes.} \item{input}{The input data.}
+sex chromosome segments are appended to \code{seg}; its column \code{N}
+contains the normal copy number (1 for sex chromosomes outside the
+pseudoautosomal regions, otherwise 2).} \item{input}{The input data.}
 }
 \description{
 This function takes as input tumor and normal control coverage data and

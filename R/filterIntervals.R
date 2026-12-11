@@ -197,10 +197,14 @@ normalDB.min.coverage, normalDB.max.missing) {
     intervalsUsed
 }
 
-.filterIntervalsAllosome <- function(intervalsUsed, tumor, sex) {
+.filterIntervalsAllosome <- function(intervalsUsed, tumor, sex,
+    keep.male = FALSE) {
     if (is.null(sex)) return(intervalsUsed)
     sex.chr <- .getSexChr(seqlevels(tumor))
     remove.chrs <- c()
+    # male allosomes are segmented, but later excluded from the purity and
+    # ploidy fit
+    if (sex == "M" && keep.male) return(intervalsUsed)
     if (sex == "M" || sex == "?") {
         remove.chrs <- sex.chr
     } else if (sex == "F") {
