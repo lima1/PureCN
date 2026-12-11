@@ -1,3 +1,12 @@
+Changes in version 2.22.0
+-------------------------
+
+BUGFIXES
+
+    o Fixed a crash in the BAF chromosome plot for purity above 0.952
+      (#399). Thanks @mustafapir (#408).
+
+
 Changes in version 2.16.0
 -------------------------
 
