@@ -45,7 +45,10 @@
 #' \code{\link{getSexFromCoverage}} function and default parameters.  Default
 #' parameters might not work well with every assay and might need to be tuned.
 #' If set to diploid, then PureCN will assume all chromosomes are diploid and
-#' will not try to detect sex.
+#' will not try to detect sex. In male samples, sex chromosomes are not used
+#' for purity and ploidy estimation; their copy numbers are calculated from
+#' the log-ratios after fitting purity and ploidy, with the pseudoautosomal
+#' regions treated as diploid (requires \code{genome} hg19 or hg38).
 #' @param fun.filterVcf Function for filtering variants. Expected output is a
 #' list with elements \code{vcf} (\code{CollapsedVCF}), flag
 #' (\code{logical(1)}) and \code{flag_comment} (\code{character(1)}). The flags
@@ -217,8 +220,10 @@
 #' @param log.file If not \code{NULL}, store verbose output to file.
 #' @param verbose Verbose output.
 #' @return A list with elements \item{candidates}{Results of the grid search.}
-#' \item{results}{All local optima, sorted by final rank.} \item{input}{The
-#' input data.}
+#' \item{results}{All local optima, sorted by final rank. In male samples,
+#' each solution also contains \code{seg.allosome}, the sex chromosome
+#' segments with copy numbers, and its \code{gene.calls} include sex
+#' chromosome genes.} \item{input}{The input data.}
 #' @author Markus Riester
 #' @references Riester et al. (2016). PureCN: Copy number calling and SNV
 #' classification using targeted short read sequencing. Source Code for Biology
@@ -416,6 +421,8 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
     }
 
     sex <- .getSex(match.arg(sex), normal, tumor)
+    sex.reference <- .getSexReference(sex, normal, tumor,
+        has.normal = !is.null(normal.coverage.file))
     if (!is.null(interval.file)) {
         tumor <- .addGCData(tumor, interval.file)
     }
@@ -600,6 +607,11 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
     if (!is.null(seg.file)) {
         seg <- .fixAllosomeSegmentation(sex, seg)
     }
+
+    seg.allosome <- .segmentAllosomes(tumorAllosome, sex, sex.reference,
+        genome = if (missing(genome)) NULL else genome, chr.hash = chr.hash,
+        sampleid = sampleid,
+        alpha = if (is.null(args.segmentation$alpha)) 0.005 else args.segmentation$alpha)
 
     if (speedup.heuristics > 1) {
         ds <- .getSizeDomState(seg)
@@ -1019,6 +1031,13 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
             SNV.posterior <- fitRes$SNV.posterior
         }
 
+        # male allosomes are not used in the fit; calculate their copy number
+        # from the final purity and ploidy
+        sol.seg.allosome <- .getAllosomeSegments(seg.allosome, sol$purity,
+            sol$ploidy, mean(sol$log.ratio.offset), max(test.num.copy))
+        gene.calls <- .addAllosomeGeneCalls(gene.calls, sol.seg.allosome,
+            tumorAllosome, nrow(sol$seg), chr.hash)
+
         c(sol, list(
             C.posterior = data.frame(sol$C.likelihood/rowSums(sol$C.likelihood), ML.C =
             sol$ML.C, Opt.C = sol$opt.C, ML.Subclonal = sol$ML.Subclonal),
@@ -1026,6 +1045,7 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
              fraction.balanced = 
             .calcFractionBalanced(SNV.posterior$posteriors),
             gene.calls = gene.calls,
+            seg.allosome = sol.seg.allosome,
             failed = FALSE))
     }
 

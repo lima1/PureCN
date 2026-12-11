@@ -1,3 +1,15 @@
+Changes in version 2.22.0
+-------------------------
+
+NEW FEATURES
+
+    o Gene-level copy numbers for chrX and chrY in male samples. Purity and
+      ploidy are still estimated from autosomes only; sex chromosome
+      log-ratios are then segmented separately and converted to absolute
+      copy numbers using the fitted purity and ploidy. Pseudoautosomal
+      regions are treated as diploid (hg19 and hg38).
+
+
 Changes in version 2.16.0
 -------------------------
 
