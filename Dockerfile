@@ -1,4 +1,4 @@
-FROM bioconductor/bioconductor_docker:RELEASE_3_19
+FROM bioconductor/bioconductor_docker:RELEASE_3_24
 #FROM bioconductor/bioconductor_docker:devel
 
 # install base packages
@@ -33,7 +33,7 @@ RUN apt update \
 
 # install GenomicsDB
 ENV GENOMICSDB_PATH=/opt/GenomicsDB
-ENV GENOMICSDB_BRANCH=master
+ENV GENOMICSDB_BRANCH=main
 RUN mkdir $GENOMICSDB_PATH
 ENV INSTALL_PREFIX=$GENOMICSDB_PATH
 ENV PREREQS_ENV=$GENOMICSDB_PATH/genomicsdb_prereqs.sh
@@ -49,10 +49,18 @@ RUN git clone --recursive --branch $GENOMICSDB_BRANCH https://github.com/Genomic
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
+# Workarounds for the CMake 4 / GCC 15 toolchain of Ubuntu 26.04 (Bioconductor >= 3.24):
+# - CMAKE_POLICY_VERSION_MINIMUM: CMake 4 refuses bundled dependencies (aws-c-common
+#   via TileDB) that declare cmake_minimum_required < 3.5
+# - "-include cstdint" and the stdint.h patch of TileDB's OpenSSL shim (copied into the
+#   GCS SDK, which does not see CXXFLAGS): the bundled AWS (1.8) and GCS C++ SDKs use
+#   uint8_t etc. without including <cstdint>, which GCC >= 13 no longer pulls in transitively
 RUN chmod +x $PREREQS_ENV && \
     $PREREQS_ENV && \
+    sed -i '1i #include <stdint.h>' GenomicsDB/dependencies/TileDB/core/include/misc/tiledb_openssl_shim.h && \
+    export CMAKE_POLICY_VERSION_MINIMUM=3.5 CXXFLAGS="-include cstdint" && \
     cmake -DCMAKE_INSTALL_PREFIX=$GENOMICSDB_PATH -DCMAKE_BUILD_TYPE=Release ./GenomicsDB && \
-    make && make install && \
+    make -j4 && make install && \
     rm -rf /tmp/GenomicsDB
   
 # install GenomicsDB R bindings
@@ -61,20 +69,24 @@ remotes::install_github("nalinigans/GenomicsDB-R", ref="master", configure.args=
 
 # install PureCN
 RUN Rscript -e 'BiocManager::install("PureCN", dependencies = TRUE)'
-#RUN Rscript -e 'BiocManager::install("lima1/PureCN", ref = "RELEASE_3_19", dependencies = TRUE)'
+#RUN Rscript -e 'BiocManager::install("lima1/PureCN", ref = "RELEASE_3_24", dependencies = TRUE)'
 ENV PURECN=/usr/local/lib/R/site-library/PureCN/extdata
 
 # add symbolic link and paths
-ENV PATH $GENOMICSDB_PATH/bin:$PATH
+ENV PATH=$GENOMICSDB_PATH/bin:$PATH
 WORKDIR /opt
 RUN ln -s $PURECN /opt/PureCN
 
 # install GATK4
-ENV GATK_VERSION="4.5.0.0"
+ENV GATK_VERSION="4.7.0.0"
 RUN wget --no-verbose https://github.com/broadinstitute/gatk/releases/download/${GATK_VERSION}/gatk-${GATK_VERSION}.zip && \
     unzip gatk-${GATK_VERSION}.zip -d /opt && \
     rm gatk-${GATK_VERSION}.zip
 
-ENV PATH /opt/gatk-${GATK_VERSION}:$PATH
+ENV PATH=/opt/gatk-${GATK_VERSION}:$PATH
+
+# GATK requires Java 17; the base image's default-jdk (Ubuntu 26.04) is Java 25
+RUN update-alternatives --set java "$(ls -d /usr/lib/jvm/java-17-openjdk-*)/bin/java" && \
+    java -version 2>&1 | grep -q 'version "17' 
 
 CMD ["/bin/bash"]

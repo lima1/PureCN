@@ -1,0 +1,113 @@
+# Builds the Docker image natively on amd64 and arm64 runners and runs the smoke test
+# (.github/docker/smoke_test.sh) on both.
+#
+# Pull requests that touch the Dockerfile: build and test only.
+# Manual run (Actions > Docker > Run workflow) with "push" checked: additionally pushes
+#   markusriester/purecn:<version>-amd64, :<version>-arm64 and the multi-arch
+#   :<version> and :latest. <version> defaults to the PureCN version in the image.
+#   Needs the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN.
+
+name: Docker
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .github/docker/**
+      - .github/workflows/docker.yml
+  workflow_dispatch:
+    inputs:
+      push:
+        description: Push the images to Docker Hub
+        type: boolean
+        default: false
+      version:
+        description: Version tag (default the PureCN version in the image)
+        type: string
+        required: false
+
+env:
+  IMAGE: markusriester/purecn
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 300
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        # the image is about 10 GB, more during the build
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          docker system prune -af
+          df -h /
+
+      - name: Build
+        run: docker build --progress=plain -t purecn:ci .
+
+      - name: Smoke test
+        run: docker run --rm -v "$PWD/.github/docker:/test:ro" purecn:ci bash /test/smoke_test.sh
+
+      - name: Version
+        id: version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ -z "$VERSION" ]; then
+            VERSION=$(docker run --rm purecn:ci Rscript -e 'cat(as.character(packageVersion("PureCN")))')
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "PureCN image version: $VERSION"
+
+      - name: Log in to Docker Hub
+        if: github.event_name == 'workflow_dispatch' && inputs.push
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Push ${{ matrix.arch }} image
+        if: github.event_name == 'workflow_dispatch' && inputs.push
+        env:
+          TAG: ${{ steps.version.outputs.version }}-${{ matrix.arch }}
+        run: |
+          docker tag purecn:ci "$IMAGE:$TAG"
+          docker push "$IMAGE:$TAG"
+
+  manifest:
+    name: multi-arch tags
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.push
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Create :<version> and :latest
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:latest" \
+            "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+          docker buildx imagetools inspect "$IMAGE:latest"
