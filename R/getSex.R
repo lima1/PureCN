@@ -197,8 +197,9 @@ getSexFromVcf <- function(vcf, tumor.id.in.vcf=NULL, min.or = 4,
     tumor
 }
 
-.fixAllosomeSegmentation <- function(sex, seg) {
+.fixAllosomeSegmentation <- function(sex, seg, keep.male = FALSE) {
     if (sex == "diploid") return(seg)
+    if (sex == "M" && keep.male) return(seg)
     sex.chr <- .getSexChr(seg$chrom)
     remove.chrs <- sex.chr
     if (sex == "F") {

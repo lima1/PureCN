@@ -219,7 +219,7 @@ ss) {
 }
 
 .plotTypeHist <- function(res, id, purity, ploidy, col.snps, ...) {
-    seg <- res$results[[id]]$seg
+    seg <- .getDiploidSegments(res$results[[id]]$seg)
 
     custom.solution <- purity != res$results[[id]]$purity &&
                        ploidy != res$results[[id]]$ploidy
@@ -328,7 +328,7 @@ ss) {
             i <- start(centromeres)[which(seqnames(centromeres) == x)]
             which(r$chr[idx]==x & r$start[idx] >= i)[1] })
     }
-    peak.ideal.means <- .calcIdealPeaks(res$results[[id]]$seg,
+    peak.ideal.means <- .calcIdealPeaks(.getDiploidSegments(res$results[[id]]$seg),
                                         res$results[[id]]$purity,
                                         res$results[[id]]$ploidy)
 
@@ -489,7 +489,7 @@ ss) {
     myalpha <- 1
     mycex <- log10(r$depth *r$MAPPING.BIAS) - 1
 
-    seg <- res$results[[id]]$seg
+    seg <- .getDiploidSegments(res$results[[id]]$seg)
     mylogratio.xlim <- quantile(subset(r$log.ratio,
             !is.infinite(r$log.ratio)), probs = c(0.001, 1 - 0.001), na.rm = TRUE)
 

@@ -41,11 +41,18 @@
 #' @param centromeres A \code{GRanges} object with centromere positions.
 #' If \code{NULL}, use pre-stored positions for genome versions
 #' hg18, hg19 and hg38.
+#' @param pars A \code{GRanges} object with the pseudoautosomal regions of
+#' chrX and chrY, which are treated as diploid in male samples. If
+#' \code{NULL}, use pre-stored positions for genome versions hg19 and hg38.
 #' @param sex Sex of sample. If \code{?}, detect using
 #' \code{\link{getSexFromCoverage}} function and default parameters.  Default
 #' parameters might not work well with every assay and might need to be tuned.
 #' If set to diploid, then PureCN will assume all chromosomes are diploid and
-#' will not try to detect sex.
+#' will not try to detect sex. In male samples, sex chromosomes are segmented
+#' with all other chromosomes, but not used for purity and ploidy estimation;
+#' their copy numbers are calculated from the log-ratios after fitting purity
+#' and ploidy, with the pseudoautosomal regions treated as diploid (see
+#' \code{pars}).
 #' @param fun.filterVcf Function for filtering variants. Expected output is a
 #' list with elements \code{vcf} (\code{CollapsedVCF}), flag
 #' (\code{logical(1)}) and \code{flag_comment} (\code{character(1)}). The flags
@@ -217,8 +224,10 @@
 #' @param log.file If not \code{NULL}, store verbose output to file.
 #' @param verbose Verbose output.
 #' @return A list with elements \item{candidates}{Results of the grid search.}
-#' \item{results}{All local optima, sorted by final rank.} \item{input}{The
-#' input data.}
+#' \item{results}{All local optima, sorted by final rank. In male samples,
+#' sex chromosome segments are appended to \code{seg}; its column \code{N}
+#' contains the normal copy number (1 for sex chromosomes outside the
+#' pseudoautosomal regions, otherwise 2).} \item{input}{The input data.}
 #' @author Markus Riester
 #' @references Riester et al. (2016). PureCN: Copy number calling and SNV
 #' classification using targeted short read sequencing. Source Code for Biology
@@ -281,7 +290,7 @@
 runAbsoluteCN <- function(normal.coverage.file = NULL,
     tumor.coverage.file = NULL, log.ratio = NULL, seg.file = NULL,
     seg.file.sdev = 0.4, vcf.file = NULL, normalDB = NULL, genome,
-    centromeres = NULL, sex = c("?", "F", "M", "diploid"),
+    centromeres = NULL, pars = NULL, sex = c("?", "F", "M", "diploid"),
     fun.filterVcf = filterVcfMuTect, args.filterVcf = list(),
     fun.setPriorVcf = setPriorVcf, args.setPriorVcf = list(),
     fun.setMappingBiasVcf = setMappingBiasVcf, args.setMappingBiasVcf = list(),
@@ -416,12 +425,18 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
     }
 
     sex <- .getSex(match.arg(sex), normal, tumor)
+    sex.reference <- .getSexReference(sex, normal, tumor,
+        has.normal = !is.null(normal.coverage.file))
     if (!is.null(interval.file)) {
         tumor <- .addGCData(tumor, interval.file)
     }
 
     if (is.null(centromeres) && !missing(genome)) {
         centromeres <- .getCentromerePositions(centromeres, genome,
+            if (is.null(tumor)) NULL else .getSeqlevelsStyle(tumor))
+    }
+    if (is.null(pars) && !missing(genome)) {
+        pars <- .getPARPositions(pars, genome,
             if (is.null(tumor)) NULL else .getSeqlevelsStyle(tumor))
     }
 
@@ -441,16 +456,12 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
     # chr.hash is an internal data structure, so we need to do this separately.
     intervalsUsed <- .filterIntervalsChrHash(intervalsUsed, tumor, chr.hash)
     intervalsUsed <- .filterIntervalsCentromeres(intervalsUsed, tumor, centromeres)
-    intervalsUsedAllosome <- intervalsUsed
-    intervalsUsed <- .filterIntervalsAllosome(intervalsUsed, tumor, sex)
+    intervalsUsed <- .filterIntervalsAllosome(intervalsUsed, tumor, sex,
+        keep.male = !is.na(sex.reference))
 
     if (!is.null(normalDB$sd$weights)) {
         tumor$weights <- subsetByOverlaps(normalDB$sd$weights, tumor)$weights
     }
-    tumorAllosome <- tumor
-    tumorAllosome$log.ratio <- log.ratio
-    tumorAllosome <- tumorAllosome[!intervalsUsed & intervalsUsedAllosome, ]
-    
     intervalsUsed <- which(intervalsUsed)
     if (length(tumor) != length(normal) ||
         length(tumor) != length(log.ratio)) {
@@ -459,6 +470,9 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
     tumor <- tumor[intervalsUsed, ]
     normal <- normal[intervalsUsed, ]
     log.ratio <- log.ratio[intervalsUsed]
+    # male allosome intervals are segmented, but not used to fit purity and
+    # ploidy
+    idxDiploid <- !.isMaleAllosome(tumor, sex)
     flog.info("Using %i intervals (%i on-target, %i off-target).", length(tumor),
         sum(tumor$on.target, na.rm = TRUE),
         sum(!tumor$on.target, na.rm = TRUE))
@@ -489,7 +503,8 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
     # clean up noisy targets, but not if the segmentation was already provided.
     if (is.null(seg.file)) {
         if (!is.null(interval.file)) {
-            dropoutWarning <- .checkGCBias(normal, tumor, log.ratio, max.dropout)
+            dropoutWarning <- .checkGCBias(normal[idxDiploid], tumor[idxDiploid],
+                log.ratio[idxDiploid], max.dropout)
         } else {
             flog.info("No interval.file provided. Cannot check for any GC-biases.")
         }
@@ -542,7 +557,7 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
         args.filterVcf <- c(list(vcf = vcf, tumor.id.in.vcf = tumor.id.in.vcf,
             model.homozygous = model.homozygous, error = error,
             DB.info.flag = DB.info.flag,
-            target.granges = tumor[tumor$on.target]), args.filterVcf)
+            target.granges = tumor[tumor$on.target & idxDiploid]), args.filterVcf)
         if (is.null(args.filterVcf$min.coverage)) {
             args.filterVcf$min.coverage <- min.coverage
         }
@@ -598,8 +613,15 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
             .checkArgs(args.segmentation, "segmentation"))
 
     if (!is.null(seg.file)) {
-        seg <- .fixAllosomeSegmentation(sex, seg)
+        seg <- .fixAllosomeSegmentation(sex, seg,
+            keep.male = !is.na(sex.reference))
     }
+
+    # set aside male allosome segments, they are added back after the fit
+    seg <- .separateAllosomeSegments(seg, sex, sex.reference, tumor, log.ratio,
+        pars = pars, chr.hash = chr.hash)
+    seg.allosome <- seg$allosome
+    seg <- seg$seg
 
     if (speedup.heuristics > 1) {
         ds <- .getSizeDomState(seg)
@@ -632,8 +654,8 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
         # Add segment log-ratio to off-target snvs.  For on-target, use observed
         # log-ratio.
         snv.lr <- seg$seg.mean[ov]
-        ov.vcfexon <- findOverlaps(vcf, tumor)
-        snv.lr[queryHits(ov.vcfexon)] <- log.ratio[subjectHits(ov.vcfexon)]
+        ov.vcfexon <- findOverlaps(vcf, tumor[idxDiploid])
+        snv.lr[queryHits(ov.vcfexon)] <- log.ratio[idxDiploid][subjectHits(ov.vcfexon)]
         if (anyNA(snv.lr)) {
             n.vcf.before.filter <- .countVariants(vcf)
             vcf <- .removeVariants(vcf, is.na(snv.lr), "segmentation")
@@ -689,14 +711,14 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
     llik <- -Inf
     li <- .getSegSizes(seg)
     C <- rep(2, length(li))
-    mapd <- list(all = median(abs(diff(log.ratio))))
+    mapd <- list(all = median(abs(diff(log.ratio[idxDiploid]))))
     if (sum(li < 0) > 0)
         .stopRuntimeError("Some segments have negative size.")
     flog.info("Mean standard deviation of log-ratios: %.2f (MAPD: %.2f)",
         sd.seg, mapd$all)
     if (sum(!tumor$on.target, na.rm = TRUE)) {
-        mapd$on.target <- median(abs(diff(log.ratio[tumor$on.target])))
-        mapd$off.target <- median(abs(diff(log.ratio[!tumor$on.target])))
+        mapd$on.target <- median(abs(diff(log.ratio[tumor$on.target & idxDiploid])))
+        mapd$off.target <- median(abs(diff(log.ratio[!tumor$on.target & idxDiploid])))
         flog.info("Mean standard deviation of on-target log-ratios only: %.2f (MAPD: %.2f)",
             sd.seg.ontarget, mapd$on.target)
         flog.info("Mean standard deviation of off-target log-ratios only: %.2f (MAPD: %.2f)",
@@ -1146,16 +1168,20 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
         results <- .findClosestSolution(results,
             purity = min(test.purity), ploidy = 2, ploidy.div = 1)
     }
+    # male allosomes were not used in the fit; calculate their copy number
+    # from the final purity and ploidy
+    results <- .addAllosomeSegments(results, seg.allosome, tumor, log.ratio,
+        test.num.copy, chr.hash)
     .logFooter()
     rho <- if (is.null(vcf)) NULL else info(vcf)[[paste0(vcf.field.prefix, "MBRHO")]]
     list(
         candidates = candidate.solutions,
         results = results,
-        input = list(tumor = tumor.coverage.file, normal = normal.coverage.file, allosome = tumorAllosome,
+        input = list(tumor = tumor.coverage.file, normal = normal.coverage.file,
             log.ratio = GRanges(normal[, 1], on.target = normal$on.target, log.ratio = log.ratio),
             log.ratio.sdev = sd.seg, mapd = mapd, vcf = vcf, sampleid = sampleid,
             test.num.copy = test.num.copy,
-            sex = sex, sex.vcf = sex.vcf, chr.hash = chr.hash, centromeres = centromeres,
+            sex = sex, sex.vcf = sex.vcf, sex.reference = sex.reference, chr.hash = chr.hash, centromeres = centromeres, pars = pars,
             mapping.bias.rho = if (is.null(rho) || all(is.na(rho))) NULL else mean(rho, na.rm = TRUE),
             vcf.field.prefix = vcf.field.prefix,
             interval.file = interval.file,
