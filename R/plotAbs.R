@@ -222,8 +222,30 @@ col.snps = "#257de0", col.chr.shading = "#f3f3f3", ...) {
     opt <- data.frame(rank = seq_along(res$results),
         purity = sapply(res$results, function(x) x$purity),
         ploidy = sapply(res$results, function(x) x$ploidy),
-        flagged = sapply(res$results, function(x) isTRUE(x$flag)))
-    opt <- opt[order(-opt$rank), ]     # rank 1 on top
+        flagged = sapply(res$results, function(x) isTRUE(x$flag)),
+        comment = sapply(res$results, function(x)
+            if (length(x$flag_comment) && !is.na(x$flag_comment[1]))
+                tolower(x$flag_comment[1]) else ""))
+    # other optima fade with rank; rank 1 is drawn last, on top
+    opt$alpha <- pmax(0.45, 1 - 0.08 * (opt$rank - 1))
+    best <- opt[1, ]
+    others <- opt[-1, , drop = FALSE]
+    others <- others[order(-others$rank), , drop = FALSE]
+
+    # callout of the best solution: above the point, or below near the top edge;
+    # left/right aligned near the side edges
+    xr <- range(c(d$x0, d$x1))
+    yr <- range(c(d$y0, d$y1))
+    above <- best$ploidy < yr[1] + 0.8 * diff(yr)
+    hj <- if (best$purity < xr[1] + 0.25 * diff(xr)) 0 else
+        if (best$purity > xr[1] + 0.75 * diff(xr)) 1 else 0.5
+    best$label <- sprintf("best: purity %.2f, ploidy %.2f%s", best$purity,
+        best$ploidy, if (best$flagged) paste0("\nflagged: ", best$comment) else "")
+    halo <- grDevices::adjustcolor("white", 0.8)
+    rankLabel <- function(d) geom_label(data = d, aes(label = .data$rank,
+        alpha = .data$alpha), nudge_x = 0.012 * diff(xr), nudge_y = 0.025 * diff(yr),
+        hjust = 0, vjust = 0, size = 2.7, fontface = "bold", colour = "#191919",
+        fill = halo, linewidth = 0, label.padding = unit(0.08, "lines"))
 
     p <- ggplot(d, aes(x = .data$purity, y = .data$ploidy)) +
         geom_rect(aes(xmin = .data$x0, xmax = .data$x1, ymin = .data$y0,
@@ -232,22 +254,44 @@ col.snps = "#257de0", col.chr.shading = "#f3f3f3", ...) {
         p <- p + geom_contour(aes(z = .data$z), colour = "white", linewidth = 0.3,
             alpha = 0.7, bins = 8)
     }
+    # crosshair of the best solution, with a halo so it shows on light and dark cells
+    for (lw in list(c(1.1, "white"), c(0.4, "#191919"))) {
+        p <- p + geom_vline(xintercept = best$purity, linewidth = as.numeric(lw[1]),
+                colour = lw[2], linetype = if (lw[2] == "white") "solid" else "22",
+                alpha = if (lw[2] == "white") 0.7 else 0.8) +
+            geom_hline(yintercept = best$ploidy, linewidth = as.numeric(lw[1]),
+                colour = lw[2], linetype = if (lw[2] == "white") "solid" else "22",
+                alpha = if (lw[2] == "white") 0.7 else 0.8)
+    }
+    if (nrow(others)) {
+        # white halo under the outline, so rings show on light and dark cells
+        p <- p + geom_point(data = others, aes(alpha = .data$alpha), shape = 21,
+                size = 2.6, stroke = 2, colour = "white", fill = NA) +
+            geom_point(data = others, aes(alpha = .data$alpha), shape = 21,
+                size = 2.6, stroke = 0.7, colour = "#191919",
+                fill = ifelse(others$flagged, NA, "white")) +
+            rankLabel(others)
+    }
     sampleid <- res$input$sampleid
-    p + geom_point(data = opt, shape = 21, size = 6.5, stroke = 0.6,
-            colour = "#191919",
-            fill = ifelse(opt$flagged, "#f2a600", "white")) +
-        geom_text(data = opt, aes(label = .data$rank), size = 3,
-            colour = "#191919", fontface = "bold") +
+    p + geom_point(data = best, shape = 21, size = 4.4, stroke = 1.2,
+            colour = "white", fill = .purecn.colors[["fit"]]) +
+        geom_label(data = best, aes(label = .data$label),
+            nudge_y = (if (above) 1 else -1) * 0.07 * diff(yr),
+            vjust = if (above) 0 else 1, hjust = hj, size = 2.9, lineheight = 0.95,
+            colour = "#191919", fill = halo, linewidth = 0,
+            label.padding = unit(0.15, "lines")) +
+        ggplot2::scale_alpha_identity() +
         scale_fill_gradientn(colours = .purecn.sequential,
-            name = "Copy-number log-likelihood (relative to maximum)",
+            name = "Copy-number log-likelihood of the coverage grid search (relative to maximum)",
             guide = guide_colourbar(title.position = "top",
                 theme = theme(legend.key.width = unit(14, "lines"),
                               legend.key.height = unit(0.5, "lines")))) +
         scale_x_continuous(name = "Purity", expand = expansion(0)) +
         scale_y_continuous(name = "Tumor ploidy", expand = expansion(0)) +
+        coord_cartesian(clip = "off") +
         labs(title = paste(c(if (!is.null(sampleid) && length(sampleid)) sampleid,
                 "local optima"), collapse = "  \u00b7  "),
-             subtitle = "Numbers: rank of each solution; amber: flagged solution") +
+             subtitle = "Orange: best solution \u00b7 numbers: final rank \u00b7 ring: flagged") +
         .theme_purecn()
 }
 

@@ -538,10 +538,12 @@ allelic fractions.
 plotAbs(ret, type = "overview")
 @
 \incfig{figure/figureexample1-1}{0.75\textwidth}{Overview.}
-{The colors visualize the copy number fitting score from low (light) to high
-(dark blue). The numbers indicate the ranks of the local optima. Amber circles
-indicate that the corresponding solutions were flagged, which does not
-necessarily mean the solutions are wrong. The correct solution (number 1) of
+{The colors visualize the copy number fitting score of the coverage-based grid
+search from low (light) to high (dark blue). The orange dot and the dashed
+lines mark the maximum likelihood solution; the numbers indicate the final
+ranks of the other local optima, after fitting both copy number and allelic
+fractions. Rings indicate that the corresponding solutions were flagged,
+which does not necessarily mean the solutions are wrong. The correct solution (number 1) of
 this toy example was flagged due to a large amount of LOH.} 
 
 We now look at the main plots of the maximum likelihood solution in more detail.
