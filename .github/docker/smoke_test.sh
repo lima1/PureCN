@@ -114,6 +114,7 @@ if [ "$(uname -m)" = "x86_64" ]; then
     print(table(pon.count = b$pon.count));
     stopifnot(length(b) > 250, max(b$pon.count) == 3)
     cat("calculateMappingBiasGatk4 on new GATK workspace OK:", length(b), "sites\n")'
+  mkdir -p $OUT/gdbdb
   Rscript $PURECN/NormalDB.R --out-dir $OUT/gdbdb --coverage-files $OUT/normals.list \
     --normal-panel $OUT/pon_db --genome hg19 --assay smoke
   test -s $OUT/gdbdb/mapping_bias_smoke_hg19.rds
