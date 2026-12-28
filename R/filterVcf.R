@@ -702,10 +702,6 @@ function(vcf, tumor.id.in.vcf, allowed = 0.05) {
     vcf
 }
 
-.checkVcfNotEmpty <- function(vcf) {
-    if (!.countVariants(vcf)) .stopUserError("None of the variants in provided VCF passed filtering.")
-}
-
 # in future this will use the FILTER flag to remove variants
 .removeVariants <- function(vcf, idx, label, na.rm = TRUE) {
     if (is.null(idx)) {

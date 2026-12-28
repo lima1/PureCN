@@ -61,77 +61,78 @@ test_that("VCF is not necessary to produce output", {
 })
 
 test_that("Exceptions happen with incorrect input data", {
-    expect_error(runAbsoluteCN(tumor.coverage.file = tumor.coverage.file,
+    # read coverage once; most checks fail after parsing the input
+    normalCov <- readCoverageFile(normal.coverage.file)
+    tumorCov <- readCoverageFile(tumor.coverage.file)
+    expect_error(runAbsoluteCN(tumor.coverage.file = tumorCov,
         genome = "hg19"),
         "Need a normal coverage file if log.ratio and seg.file")
-    expect_error(runAbsoluteCN(tumor.coverage.file = tumor.coverage.file,
+    expect_error(runAbsoluteCN(tumor.coverage.file = tumorCov,
         min.ploidy = 0, genome = "hg19"),
         "min.ploidy or max.ploidy not within expected range")
-    expect_error(runAbsoluteCN(tumor.coverage.file = tumor.coverage.file,
+    expect_error(runAbsoluteCN(tumor.coverage.file = tumorCov,
         max.ploidy = 0, genome = "hg19"),
     "min.ploidy or max.ploidy not within expected range")
-    expect_error(runAbsoluteCN(tumor.coverage.file = tumor.coverage.file,
-        normal.coverage.file = normal.coverage.file, max.ploidy = "a",
+    expect_error(runAbsoluteCN(tumor.coverage.file = tumorCov,
+        normal.coverage.file = normalCov, max.ploidy = "a",
         genome = "hg19"), "max.ploidy")
-    expect_error(runAbsoluteCN(tumor.coverage.file = tumor.coverage.file,
-        normal.coverage.file = normal.coverage.file, min.ploidy = "a",
+    expect_error(runAbsoluteCN(tumor.coverage.file = tumorCov,
+        normal.coverage.file = normalCov, min.ploidy = "a",
         genome = "hg19"), "min.ploidy")
-    expect_error(runAbsoluteCN(tumor.coverage.file = tumor.coverage.file,
-        normal.coverage.file = normal.coverage.file, test.num.copy = -1:7,
+    expect_error(runAbsoluteCN(tumor.coverage.file = tumorCov,
+        normal.coverage.file = normalCov, test.num.copy = -1:7,
         genome = "hg19"), "test.num.copy")
-    expect_error(expect_warning(runAbsoluteCN(tumor.coverage.file = tumor.coverage.file,
-        normal.coverage.file = normal.coverage.file, test.num.copy = 0:10,
+    expect_error(expect_warning(runAbsoluteCN(tumor.coverage.file = tumorCov,
+        normal.coverage.file = normalCov, test.num.copy = 0:10,
         genome = "hg19", max.non.clonal = 1.1), "test.num.copy outside"))
-    expect_error(expect_warning(runAbsoluteCN(tumor.coverage.file = tumor.coverage.file,
-        normal.coverage.file = normal.coverage.file, test.num.copy = 2:7,
+    expect_error(expect_warning(runAbsoluteCN(tumor.coverage.file = tumorCov,
+        normal.coverage.file = normalCov, test.num.copy = 2:7,
         genome = "hg19", max.non.clonal = 1.1), "test.num.copy outside"))
 
-    expect_error(runAbsoluteCN(tumor.coverage.file = tumor.coverage.file,
-        normal.coverage.file = normal.coverage.file, test.purity = "a",
+    expect_error(runAbsoluteCN(tumor.coverage.file = tumorCov,
+        normal.coverage.file = normalCov, test.purity = "a",
         genome = "hg19"), "test.purity")
     expect_error(runAbsoluteCN(tumor.coverage.file, tumor.coverage.file,
         genome = "hg19"), "Tumor and normal are identical")
-    expect_error(runAbsoluteCN(tumor.coverage.file = tumor.coverage.file,
+    expect_error(runAbsoluteCN(tumor.coverage.file = tumorCov,
         log.ratio = head(purecn.example.output$input$log.ratio$log.ratio),
         genome = "hg19"),
         "Length of log.ratio different from tumor coverage")
-    expect_error(runAbsoluteCN(normal.coverage.file, tumor.coverage.file,
+    expect_error(runAbsoluteCN(normalCov, tumorCov,
         prior.purity = 1, genome = "hg19"),
         "prior.purity must have the same")
-    expect_error(runAbsoluteCN(normal.coverage.file, tumor.coverage.file,
+    expect_error(runAbsoluteCN(normalCov, tumorCov,
         min.gof = 70, genome = "hg19"), "min.gof")
-    expect_error(runAbsoluteCN(normal.coverage.file, tumor.coverage.file,
+    expect_error(runAbsoluteCN(normalCov, tumorCov,
         prior.purity = c(0.6, 1.1), test.purity = c(0.2, 0.6), 
         genome = "hg19"),
         "prior.purity not within expected range")
-    expect_error(runAbsoluteCN(normal.coverage.file, tumor.coverage.file,
+    expect_error(runAbsoluteCN(normalCov, tumorCov,
         prior.purity = c(0.6, 0.9), test.purity = c(0.2, 0.6),
         genome = "hg19"),
         "prior.purity must add to 1. Sum is 1.5")
-    expect_error(runAbsoluteCN(normal.coverage.file, tumor.coverage.file,
+    expect_error(runAbsoluteCN(normalCov, tumorCov,
         genome = "hg19", max.homozygous.loss = 1.1),
         "max.homozygous.loss not within expected range")
-    expect_error(runAbsoluteCN(normal.coverage.file, tumor.coverage.file,
+    expect_error(runAbsoluteCN(normalCov, tumorCov,
         genome = "hg19", prior.K = -1.1),
         "prior.K not within expected range")
-    expect_error(runAbsoluteCN(normal.coverage.file, tumor.coverage.file,
+    expect_error(runAbsoluteCN(normalCov, tumorCov,
         genome = "hg19", prior.contamination = c(0.1, -1.1)),
         "prior.contamination not within expected range")
-    expect_error(runAbsoluteCN(normal.coverage.file, tumor.coverage.file,
+    expect_error(runAbsoluteCN(normalCov, tumorCov,
         genome = "hg19", iterations = 1),
         "Iterations not in the expected range from")
-    expect_error(runAbsoluteCN(normal.coverage.file, tumor.coverage.file,
+    expect_error(runAbsoluteCN(normalCov, tumorCov,
         genome = "hg19", iterations = 3000),
         "Iterations not in the expected range from")
-    expect_error(runAbsoluteCN(normal.coverage.file = normal.coverage.file),
+    expect_error(runAbsoluteCN(normal.coverage.file = normalCov),
         "Missing tumor")
-    expect_error(runAbsoluteCN(normal.coverage.file, tumor.coverage.file,
+    expect_error(runAbsoluteCN(normalCov, tumorCov,
         genome = "hg19", model.homozygous = NULL), "model.homozygous")
-    normalCov <- readCoverageFile(normal.coverage.file)
     expect_error(runAbsoluteCN(normalCov[sample(length(normalCov)),
         ], tumor.coverage.file, genome = "hg19"),
         "Interval files in normal and tumor different")
-    tumorCov <- readCoverageFile(tumor.coverage.file)
     tumorCov$average.coverage <- 0
     tumorCov$coverage <- 0
     expect_error(runAbsoluteCN(normal.coverage.file = normal.coverage.file,

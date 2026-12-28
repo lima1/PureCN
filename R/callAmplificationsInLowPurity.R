@@ -75,24 +75,35 @@ min.width = 3, all.genes = FALSE, purity = NULL, BPPARAM = NULL) {
     calls$percentile.chromosome <- NA 
     calls_gr <- GRanges(calls)
 
-    .get_gene_pv <- function(g) {
-        g_gr <- calls_gr[g]
+    # find the overlapping intervals of all genes once, in the same order
+    # as subsetByOverlaps would return them
+    .overlapList <- function(x) {
+        ov <- findOverlaps(calls_gr, x)
+        split(subjectHits(ov), factor(queryHits(ov),
+            levels = seq_along(calls_gr)))
+    }
+    ov_w <- .overlapList(pon_w_gr)
+    ov_tumor <- .overlapList(res$input$log.ratio)
+    ov_pon <- .overlapList(pon_lrs_gr)
+    pon_w <- pon_w_gr$weights
+    tumor_lrs <- res$input$log.ratio$log.ratio
+    pon_lrs_m <- as.matrix(mcols(pon_lrs_gr))
+
+    .get_gene_pv <- function(i) {
         # recalculate gene mean to make sure the same intervals are
         # used in tumor and pon
-        pon_gene_w <- subsetByOverlaps(pon_w_gr, g_gr)$weights
-        tumor_gene <- weighted.mean(
-            subsetByOverlaps(res$input$log.ratio, g_gr)$log.ratio,
-            pon_gene_w)
+        pon_gene_w <- pon_w[ov_w[[i]]]
+        tumor_gene <- weighted.mean(tumor_lrs[ov_tumor[[i]]], pon_gene_w)
         # speed-up
         if (tumor_gene < 0 || length(pon_gene_w) < min.width ||
-            (!all.genes && g_gr$percentile.genome < percentile.cutoff)) {
+            (!all.genes && calls$percentile.genome[i] < percentile.cutoff)) {
             return(list(gene.mean = tumor_gene, p.value = 0.5))
         }
-        pon_lrs <- mcols(subsetByOverlaps(pon_lrs_gr, g_gr))
+        pon_lrs <- pon_lrs_m[ov_pon[[i]], , drop = FALSE]
         pon_gene_lrs <- apply(pon_lrs, 2, weighted.mean, pon_gene_w, na.rm = TRUE)
-        
+
         list(gene.mean = tumor_gene,
-             p.value = pnorm(g_gr$gene.mean, mean = mean(pon_gene_lrs), 
+             p.value = pnorm(calls$gene.mean[i], mean = mean(pon_gene_lrs),
                 sd = sd(pon_gene_lrs) * tumor_normal_noise_ratio, lower.tail = FALSE),
              pon.sd = sd(pon_gene_lrs))
     }
@@ -104,9 +115,9 @@ min.width = 3, all.genes = FALSE, purity = NULL, BPPARAM = NULL) {
     }
 
     if (is.null(BPPARAM)) {
-        gene_level_summary <- lapply(rownames(calls), .get_gene_pv)
+        gene_level_summary <- lapply(seq_len(nrow(calls)), .get_gene_pv)
     } else {
-        gene_level_summary <- BiocParallel::bplapply(rownames(calls),
+        gene_level_summary <- BiocParallel::bplapply(seq_len(nrow(calls)),
                                           .get_gene_pv, BPPARAM = BPPARAM)
     }    
 

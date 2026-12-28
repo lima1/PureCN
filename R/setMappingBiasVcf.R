@@ -135,14 +135,25 @@ smooth = TRUE, smooth.n = 5) {
     if (!.compareGenomes(vcf, mappingBias)) {
         genome(mappingBias) <- genome(vcf)
     }
-    .extractBias <- function(i, start.var) {
-        start <- max(1, i-smooth.n)
-        end <- min(length(mappingBias), (i+smooth.n))
-        bias <- mappingBias[seq(start,end)]
-        #make sure
-        bias <- bias[seqnames(bias)==seqnames(mappingBias)[i]]
-        #weighted.mean(bias$bias, w = sqrt(bias$pon.count)/sqrt(abs(start(bias) - start.var)+1))
-        weighted.mean(bias$bias, w = bias$pon.count)
+    # Weighted (by pon.count) mean bias of the smooth.n neighbors on each side
+    # of the SNPs i in mappingBias, restricted to the same chromosome.
+    # Vectorized equivalent of weighted.mean(bias, w = pon.count) per window.
+    .extractBias <- function(i) {
+        chr <- as.integer(seqnames(mappingBias))
+        num <- den <- numeric(length(i))
+        for (k in seq(-smooth.n, smooth.n)) {
+            j <- i + k
+            j[j < 1 | j > length(mappingBias)] <- NA
+            j[which(chr[j] != chr[i])] <- NA
+            valid <- !is.na(j)
+            w <- mappingBias$pon.count[j[valid]]
+            # like weighted.mean, ignore values with zero weight
+            x <- mappingBias$bias[j[valid]] * w
+            x[which(w == 0)] <- 0
+            num[valid] <- num[valid] + x
+            den[valid] <- den[valid] + w
+        }
+        num / den
     }
     ponCnt <- integer(length(tmp))
     mu <- rep(NA, length(tmp))
@@ -160,8 +171,7 @@ smooth = TRUE, smooth.n = 5) {
         flog.info("Imputing mapping bias for %i variants...", 
             sum(idx, na.rm = TRUE))
         near <- nearest(vcf[idx], mappingBias, ignore.strand=TRUE)
-        start.var <- start(vcf)[idx]
-        tmp[idx][!is.na(near)] <- sapply(which(!is.na(near)), function(i) .extractBias(near[i], start.var[i]))
+        tmp[idx][!is.na(near)] <- .extractBias(near[!is.na(near)])
     }
     if (anyNA(tmp)) {
         flog.warn("Could not impute mapping bias for all variants. Did you use calculateMappingBiasVcf?")

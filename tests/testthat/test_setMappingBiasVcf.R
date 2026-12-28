@@ -24,6 +24,14 @@ test_that("Precomputed mapping bias matches", {
     expect_equal(head(mb$bias[ov[idx]], 3), c(0.212590, 0.981208,
         1.020470), tolerance = 0.005)
 
+    hq <- findHighQualitySNPs(mb)
+    expect_equal(length(hq), 19)
+    expect_true(all(abs(hq$bias - 1) <= 0.2 & hq$pon.count >= 2))
+    expect_lt(length(findHighQualitySNPs(mb, max.bias = 0.05, min.pon = 5)), 19)
+    hq.vcf <- findHighQualitySNPs(mb, vcf.file = vcf.file, genome = "hg19")
+    expect_s4_class(hq.vcf, "VCF")
+    expect_equal(nrow(hq.vcf), 19)
+
     normal_panel_precomp <- tempfile(fileext = ".rds")
     saveRDS(mb, file = normal_panel_precomp)
     mb <- setMappingBiasVcf(vcf, mapping.bias.file = normal_panel_precomp)
