@@ -29,6 +29,10 @@ NEW FEATURES
       correctCoverageBias were converted as well. The palette.name
       argument of plotAbs is deprecated and ignored; RColorBrewer is no
       longer a dependency.
+    o Faster callAmplificationsInLowPurity (about 200x for the example
+      data) and faster imputation of mapping bias for SNPs not in
+      the mapping.bias.file in setMappingBiasVcf (about 100x). Results
+      are identical.
 
 BUGFIXES
 

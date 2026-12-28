@@ -375,29 +375,6 @@ calculateMappingBiasGatk4 <- function(workspace, reference.genome,
     gr
 }
  
-.readNormalPanelVcfLarge <- function(vcf, normal.panel.vcf.file,
-    max.file.size = 1, geno = "AD", expand = FALSE) {
-    genome <- genome(vcf)[1]
-    if (!file.exists(normal.panel.vcf.file)) {
-        .stopUserError("normal.panel.vcf.file ", normal.panel.vcf.file,
-            " does not exist.")
-    }
-    if (file.size(normal.panel.vcf.file) / 1000^3 > max.file.size ||
-        nrow(vcf) < 1000) {
-        flog.info("Scanning %s...", normal.panel.vcf.file)
-        nvcf <- readVcf(TabixFile(normal.panel.vcf.file), genome = genome,
-            ScanVcfParam(which = rowRanges(vcf), info = NA, fixed = NA,
-            geno = geno))
-    } else {
-        flog.info("Loading %s...", normal.panel.vcf.file)
-        nvcf <- readVcf(normal.panel.vcf.file, genome = genome,
-            ScanVcfParam(info = NA, fixed = NA, geno = geno))
-        nvcf <- subsetByOverlaps(nvcf, rowRanges(vcf))
-    }
-    if (expand) nvcf <- expand(nvcf)
-    nvcf
-}
-
 .adjustEmpBayes <- function(x) {
     # get all SNPs without dramatic bias
     xg <- x[, x[4, ] > 0.4, drop = FALSE]

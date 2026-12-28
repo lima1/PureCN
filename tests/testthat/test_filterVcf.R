@@ -140,3 +140,37 @@ test_that("issue 320", {
         "Many variants removed by min.base.quality")
     expect_equal(34, min(sapply(geno(x$vcf)$BQ[,1], function(x) x[1])))
 })
+
+test_that("GATK4 Mutect2 VCFs are detected and FILTER flags are used", {
+    x <- vcf
+    fixed(x)$FILTER <- "PASS"
+    fixed(x)$FILTER[1:10] <- "clustered_events"
+    fixed(x)$FILTER[11:15] <- "germline;haplotype"
+    hm <- meta(header(x))
+    hm$GATKCommandLine <- DataFrame(ID = "Mutect2", Version = "\"4.2.0.0\"",
+        row.names = "Mutect2")
+    meta(header(x)) <- hm
+    expect_message(f <- filterVcfMuTect(x), "Detected MuTect2 VCF")
+    expect_false(any(names(x)[1:15] %in% names(f$vcf)))
+    expect_true(all(names(f$vcf) %in% names(filterVcfBasic(x)$vcf)))
+    # nothing is removed with an empty ignore list
+    f2 <- filterVcfMuTect2(x, ignore = character(0))
+    expect_equal(nrow(f2$vcf), nrow(filterVcfBasic(x)$vcf))
+})
+
+test_that("FreeBayes AO and RO fields are converted to AD", {
+    ad <- geno(vcf)$AD
+    x <- vcf
+    geno(x)$RO <- matrix(vapply(ad, function(a) a[1], integer(1)),
+        ncol = ncol(ad), dimnames = dimnames(ad))
+    geno(x)$AO <- matrix(vapply(ad, function(a) a[2], integer(1)),
+        ncol = ncol(ad), dimnames = dimnames(ad))
+    geno(x)$AD <- NULL
+    x <- suppressWarnings(PureCN:::.addADField(x))
+    expect_equal(dim(geno(x)$AD), dim(ad))
+    expect_identical(lapply(geno(x)$AD, as.integer), lapply(ad, as.integer))
+    expect_true("AD" %in% rownames(geno(header(x))))
+    geno(x)$AD <- NULL
+    geno(x)$AO <- NULL
+    expect_error(PureCN:::.addADField(x), "no AD geno field")
+})

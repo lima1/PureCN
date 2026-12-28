@@ -615,23 +615,6 @@ c(test.num.copy, round(opt.C))[i], prior.K, mapping.bias.ok, seg.id, min.variant
 }
 
 
-.extractCountMatrix <- function(coverages) {
-    useCounts <- .coverageHasCounts(coverages)
-    if (useCounts) {
-        return(do.call(cbind, 
-            lapply(coverages, function(x) x$counts)))
-    }
-    # TODO: remove spring 2018 release
-    flog.info("Coverage file does not contain read count information, %s", 
-        "using total coverage for calculating log-ratios.")
-    do.call(cbind, 
-      lapply(coverages, function(x) x$coverage))
-}
-.coverageHasCounts <- function(coverages) {
-    for (i in seq_along(coverages)) 
-        if (sum(!is.na(coverages[[i]]$counts))==0) return(FALSE)
-    return(TRUE)        
-}
 .checkSymbolsChromosome <- function(tumor, blank=c("", ".")) {
     if (is.null(tumor$Gene)) {
         tumor$Gene <- "."
