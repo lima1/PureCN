@@ -23,8 +23,9 @@ java -version 2>&1 | head -1
 java -version 2>&1 | grep -q 'version "17' || { echo "GATK needs Java 17"; exit 1; }
 ls -d /opt/PureCN/PureCN.R
 # PureCN needs the PSCBS fork with support for interval weights
-Rscript -e 'd <- packageDescription("PSCBS"); cat("PSCBS source:", d$RemoteUsername, d$RemoteRef, d$RemoteSha, "\n");
-  stopifnot(identical(d$RemoteRef, "add_dnacopy_weighting"))'
+Rscript -e 'd <- packageDescription("PSCBS"); cat("PSCBS source:", d$RemoteUrl, "\n");
+  stopifnot(grepl("lima1/PSCBS/archive/add_dnacopy_weighting", d$RemoteUrl, fixed = TRUE))'
+Rscript -e 'cat("PureCN source:", packageDescription("PureCN")$RemoteUrl, "\n")'
 
 step "1 IntervalFile.R"
 # toy reference: too small for off-target bins and the default reptiming bin width

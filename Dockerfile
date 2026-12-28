@@ -4,13 +4,17 @@ FROM bioconductor/bioconductor_docker:RELEASE_3_24
 # install base packages
 RUN Rscript -e 'if (!requireNamespace("BiocManager", quietly = TRUE)){install.packages("BiocManager")}; \
     BiocManager::install(c("TxDb.Hsapiens.UCSC.hg38.knownGene", "TxDb.Hsapiens.UCSC.hg19.knownGene"))'
-RUN Rscript -e 'install.packages(c("optparse", "R.utils")); \
-    BiocManager::install(c("remotes", "raerose01/deconstructSigs"));'
+# GitHub packages are installed from archive URLs: remotes::install_github uses the
+# GitHub API, whose anonymous rate limit fails builds on shared CI runners
+RUN Rscript -e 'install.packages(c("optparse", "R.utils", "remotes")); \
+    remotes::install_url("https://github.com/raerose01/deconstructSigs/archive/HEAD.tar.gz", \
+        repos = BiocManager::repositories(), upgrade = "never")'
 RUN Rscript -e 'BiocManager::install(c("GenomicRanges", "IRanges", "DNAcopy", "Biostrings", "GenomicFeatures", "rtracklayer",\
 "S4Vectors", "rhdf5", "VariantAnnotation", "Rsamtools", "BiocGenerics"))'
 
 # patched PSCBS with support of interval weights
-RUN Rscript -e 'BiocManager::install("lima1/PSCBS", ref="add_dnacopy_weighting")'
+RUN Rscript -e 'remotes::install_url("https://github.com/lima1/PSCBS/archive/add_dnacopy_weighting.tar.gz", \
+        repos = BiocManager::repositories(), upgrade = "never")'
 
 RUN apt update \
     && apt install -y --no-install-recommends apt-utils python-is-python3 \
@@ -34,7 +38,8 @@ RUN apt update \
 # install GenomicsDB
 ENV GENOMICSDB_PATH=/opt/GenomicsDB
 # develop commit (2026-10-28): reads vidmap.json/callset.json numbers stored as strings,
-# as written by GATK >= 4.6 (GenomicsDB 1.5.5); GenomicsDB main/1.5.5 C++ cannot (#363, #372)
+# as written by GATK 4.5 and later (GenomicsDB >= 1.5); GenomicsDB main cannot
+# (GenomicsDB/GenomicsDB#357, fixed by #363 and #372; PureCN #394)
 ENV GENOMICSDB_COMMIT=924a23e0b27f0642a7a121b532034bb0e66812e3
 RUN mkdir $GENOMICSDB_PATH
 ENV INSTALL_PREFIX=$GENOMICSDB_PATH
@@ -68,12 +73,15 @@ RUN chmod +x $PREREQS_ENV && \
     rm -rf /tmp/GenomicsDB
   
 # install GenomicsDB R bindings
-RUN Rscript -e 'library(remotes);\
-remotes::install_github("nalinigans/GenomicsDB-R", ref="master", configure.args="--with-genomicsdb=/opt/GenomicsDB/")'
+RUN Rscript -e 'remotes::install_url("https://github.com/nalinigans/GenomicsDB-R/archive/master.tar.gz", \
+        configure.args = "--with-genomicsdb=/opt/GenomicsDB/", repos = BiocManager::repositories(), upgrade = "never")'
 
-# install PureCN
-RUN Rscript -e 'BiocManager::install("PureCN", dependencies = TRUE)'
-#RUN Rscript -e 'BiocManager::install("lima1/PureCN", ref = "RELEASE_3_24", dependencies = TRUE)'
+# install PureCN from the GitHub release branch (a branch, tag or commit of lima1/PureCN)
+# to get release bug fixes before Bioconductor builds them
+ARG PURECN_REF=backport-3.24-399-394
+RUN Rscript -e 'remotes::install_url(paste0("https://github.com/lima1/PureCN/archive/", Sys.getenv("PURECN_REF"), ".tar.gz"), \
+        dependencies = TRUE, repos = BiocManager::repositories(), upgrade = "never")'
+#RUN Rscript -e 'BiocManager::install("PureCN", dependencies = TRUE)'
 ENV PURECN=/usr/local/lib/R/site-library/PureCN/extdata
 
 # add symbolic link and paths
