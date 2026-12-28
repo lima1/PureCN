@@ -16,9 +16,9 @@ plotAbs(
   alpha = TRUE,
   show.segment.means = c("SNV", "segments", "both"),
   max.mapping.bias = 0.8,
-  palette.name = "Paired",
-  col.snps = "#2b6391",
-  col.chr.shading = "#f0f0f0",
+  palette.name = NULL,
+  col.snps = "#257de0",
+  col.chr.shading = "#f3f3f3",
   ...
 )
 }
@@ -66,20 +66,29 @@ plotting. Note that bias is reported on an inverse scale; a variant with
 mapping bias of 1 has no bias. (\code{type="AF"} and \code{type="BAF"}
 only).}
 
-\item{palette.name}{The default \code{RColorBrewer} palette.}
+\item{palette.name}{Deprecated and ignored. Variant groups are now shown
+with a fixed, colorblind-safe palette (color: called status, shape: prior).}
 
 \item{col.snps}{The color used for germline SNPs.}
 
 \item{col.chr.shading}{The color used for shading alternate chromosomes.}
 
-\item{\dots}{Additonal parameters passed to the \code{plot} function.}
+\item{\dots}{Ignored; kept for backwards compatibility (arguments were
+passed to the base graphics \code{plot} function in earlier versions).}
 }
 \value{
-Returns \code{NULL}.
+Invisibly, the \code{ggplot} object (\code{type="hist"},
+\code{"overview"} and \code{"BAF"}), a \code{gtable} (\code{type="AF"}),
+or a list of these (\code{type="all"}).
 }
 \description{
 This function provides various plots for finding correct purity and ploidy
 combinations in the results of a \code{\link{runAbsoluteCN}} call.
+}
+\details{
+All plots are drawn with \pkg{ggplot2} and printed to the active graphics
+device. The plot objects are also returned invisibly, so they can be
+modified or saved, for example with \code{ggplot2::ggsave}.
 }
 \examples{
 

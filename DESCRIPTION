@@ -22,11 +22,11 @@ Depends:
 Imports:
     GenomicRanges (>= 1.20.3),
     IRanges (>= 2.2.1),
-    RColorBrewer,
     S4Vectors,
     data.table,
     grDevices,
     graphics,
+    grid,
     stats,
     utils,
     SummarizedExperiment,

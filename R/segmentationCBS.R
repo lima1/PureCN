@@ -377,8 +377,7 @@ plot.cnv = TRUE, max.segments = NULL, min.logr.sdev = 0.15, chr.hash = chr.hash)
     segment.CNA.obj <- .fixStartEndPos(segment.CNA.obj, normal)
 
     if (plot.cnv) {
-        plot(segment.CNA.obj, plot.type = "s")
-        plot(segment.CNA.obj, plot.type = "w")
+        .printPlot(.plotSegmentationCBS(segment.CNA.obj, normal, chr.hash, sampleid))
     }
 
     return(list(cna = segment.CNA.obj, logR = log.ratio))
