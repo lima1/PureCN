@@ -5,6 +5,9 @@ BUGFIXES
 
     o Fixed a crash in the BAF chromosome plot for purity above 0.952
       (#399). Thanks @mustafapir (#408).
+    o calculateMappingBiasGatk4 (NormalDB.R --normal-panel) can read
+      GenomicsDB workspaces created by GATK 4.5 and later, which store
+      numbers in vidmap.json and callset.json as strings (#394).
 
 
 Changes in version 2.16.0
