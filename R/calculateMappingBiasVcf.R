@@ -493,10 +493,10 @@ findHighQualitySNPs <- function(mapping.bias.file, max.bias = 0.2, min.pon = 2,
     return(vcf[subjectHits(ov)]) 
 }
 
-# GATK 4.6 and later (GenomicsDB 1.5.5) write the contig offsets and lengths
-# in vidmap.json and the callset indices in callset.json as JSON strings
-# (e.g. "row_idx": "10"), which GenomicsDB C++ libraries without
-# GenomicsDB/GenomicsDB#363 and #372 refuse to read.
+# GATK 4.5 and later (GenomicsDB 1.5 and later) write the contig offsets and
+# lengths in vidmap.json and the callset indices in callset.json as JSON
+# strings (e.g. "row_idx": "10"), which GenomicsDB C++ libraries without
+# GenomicsDB/GenomicsDB#363 and #372 refuse to read (#394).
 # Returns the paths of the mapping files to use, writing copies with numbers
 # to tempdir() when needed.
 .getGenomicsDBMappingFiles <- function(workspace) {
