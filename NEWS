@@ -16,7 +16,20 @@ NEW FEATURES
       as on the other chromosomes, not capped.
     o The undocumented res$input$allosome was removed; sex chromosome
       log-ratios are now in res$input$log.ratio.
-      
+    o All plots are now drawn with ggplot2 and share one colorblind-safe
+      style: germline variants blue, PureCN fit orange, somatic variants
+      aqua. plotAbs returns the plot objects invisibly, so they can be
+      modified or saved with ggsave. The BAF plot shows B-allele
+      frequencies, log2 ratios and integer copy numbers in aligned panels
+      with a common genome axis, centromere markers, sub-clonal segments
+      drawn transparent and copy numbers above the axis labeled. The
+      AF plot uses color for the PureCN call and shape for the prior.
+      The plot.cnv plots of runAbsoluteCN and segmentationCBS (replacing
+      the DNAcopy plots), and the plots of createNormalDatabase and
+      correctCoverageBias were converted as well. The palette.name
+      argument of plotAbs is deprecated and ignored; RColorBrewer is no
+      longer a dependency.
+
 BUGFIXES
 
     o Fixed a crash in the BAF chromosome plot for purity above 0.952

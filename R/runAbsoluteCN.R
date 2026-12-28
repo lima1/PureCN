@@ -695,16 +695,13 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
 
     # show log-ratio histogram and on/off-target log-ratios
     if (plot.cnv) {
-        if (!is.null(segProvided)) {
-            par(mfrow = c(2, 1))
-            hist(do.call(c, lapply(seq_len(nrow(segProvided)), function(i) rep(segProvided$seg.mean[i],
-                segProvided$num.mark[i]))), breaks = 100, xlab = "log2 ratio", main = paste(sampleid,
-                "(original segmentation)"))
+        .printPlot(.plotSegmentationHist(seg, segProvided, sampleid))
+        # on- and off-target log-ratios along the genome
+        if (!all(tumor$on.target)) {
+            .printPlot(.plotGenomeLogRatios(tumor, log.ratio, tumor$on.target,
+                chr.hash = chr.hash, title = paste(c(sampleid,
+                "interval log2 ratios"), collapse = "  \u00b7  ")))
         }
-        hist(do.call(c, lapply(seq_len(nrow(seg)), function(i) rep(seg$seg.mean[i],
-            seg$num.mark[i]))), breaks = 100, xlab = "log2 ratio", main = sampleid)
-        par(mfrow = c(1, 1))
-        .plotLogRatios(log.ratio, tumor$on.target)
     }
 
     # initialize variables

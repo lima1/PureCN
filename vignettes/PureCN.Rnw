@@ -538,8 +538,8 @@ allelic fractions.
 plotAbs(ret, type = "overview")
 @
 \incfig{figure/figureexample1-1}{0.75\textwidth}{Overview.}
-{The colors visualize the copy number fitting score from low (blue) to high
-(red). The numbers indicate the ranks of the local optima. Yellow fonts
+{The colors visualize the copy number fitting score from low (light) to high
+(dark blue). The numbers indicate the ranks of the local optima. Amber circles
 indicate that the corresponding solutions were flagged, which does not
 necessarily mean the solutions are wrong. The correct solution (number 1) of
 this toy example was flagged due to a large amount of LOH.} 
@@ -555,24 +555,26 @@ Figure~\ref{figure/figureexample2-1} displays a histogram of tumor vs. normal
 copy number log2-ratios for the maximum likelihood solution (number 1 in
 Figure~\ref{figure/figureexample1-1}). The height of a bar in this plot is
 proportional to the fraction of the genome falling into the particular
-log2-ratio copy number range. The vertical dotted lines and numbers visualize
-the expected log2-ratios for all integer copy numbers from 0 to 7, given the
+log2-ratio copy number range. The vertical dashed lines and the numbers on top
+visualize the expected log2-ratios for all integer copy numbers from 0 to 7, given the
 purity/ploidy combination. It can be seen that most of the log2-ratios of
 the maximum likelihood solution align well to expected values for copy numbers
 of 0, 1, 2 and 4. 
 
-<<figureexample3, fig.show='hide', fig.width=8, fig.height=8>>=
+<<figureexample3, fig.show='hide', fig.width=10, fig.height=7>>=
 plotAbs(ret, 1, type = "BAF")
 @
 \incfig{figure/figureexample3-1}{0.95\textwidth}{B-allele frequency plot.}{Each
-dot is a (predicted) germline SNP. The first panel shows the allelic fractions
-as provided in the VCF file.  The alternating grey and white background colors
-visualize odd and even chromosome numbers, respectively. The black lines
-visualize the expected (not the average!) allelic fractions in the segment.
-These are calculated using the estimated purity and the total and minor segment
-copy numbers. These are visualized in black and grey, respectively, in the
-second and third panel.  The second panel shows the copy number log2-ratios, the
-third panel the integer copy numbers.}
+blue dot is a (predicted) germline SNP. The first panel shows the allelic
+fractions as provided in the VCF file.  The alternating grey and white
+background colors separate the chromosomes and the dotted vertical lines mark
+the centromeres. The orange lines visualize the expected (not the average!)
+allelic fractions in the segment. These are calculated using the estimated
+purity and the total and minor segment copy numbers. The second panel shows
+the copy number log2-ratios of all intervals (grey) and segments (orange),
+with horizontal lines at the expected log2-ratios of integer copy numbers.
+The third panel shows the total (black) and minor (grey, dashed) integer copy
+numbers; sub-clonal segments are drawn transparent.}
 
 Germline variant data are informative for calculating integer copy number
 because unbalanced maternal and paternal chromosome numbers in the tumor
@@ -588,22 +590,23 @@ panel displays the calculated integer copy numbers, corrected for purity and
 ploidy. We can zoom into particular chromosomes 
 (Figure~\ref{figure/figureexample3b-1}).
 
-<<figureexample3b, fig.show='hide', fig.width=9, fig.height=8>>=
+<<figureexample3b, fig.show='hide', fig.width=9, fig.height=7>>=
 plotAbs(ret, 1, type = "BAF", chr = "chr19")
 @
 \incfig{figure/figureexample3b-1}{0.95\textwidth}{Chromosome plot.}{Similar
     to Figure~\ref{figure/figureexample3-1}, but zoomed into a particular 
-    chromosome. The grey dots in the middle panel visualize copy number 
-    log2-ratios of targets without heterozygous SNPs, which are omitted from the 
-    previous genome-wide plot. The x-axis now indicates genomic coordinates in
-    kbps.}
+    chromosome. The blue dots in the middle panel visualize copy number
+    log2-ratios of targets with heterozygous SNPs, the grey dots of all other
+    targets. The x-axis now indicates genomic coordinates in Mb and the p and
+    q arms are labeled.}
 
 <<figureexample4, fig.show='hide', fig.width=8, fig.height=8>>=
 plotAbs(ret, 1, type = "AF")
 @
 \incfig{figure/figureexample4-1}{0.95\textwidth}{Allele fraction plots.}{Each
-dot is again a (predicted) germline SNP. The shapes visualize the different SNV
-groups based on prior and posterior probabilities.  The labels show the
+dot is again a (predicted) germline SNP. Colors visualize the PureCN call
+(germline, somatic, contamination) and shapes the prior probability of the
+variant being somatic.  The labels show the
 expected values for all called states; 2m1 would be diploid, heterozygous, 2m2
 diploid, homozygous.  The relationship of allelic fraction and coverage is
 shown in the top right panel.  This plot normally also shows somatic mutations

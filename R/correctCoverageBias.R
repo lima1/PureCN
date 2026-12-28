@@ -36,10 +36,9 @@ globalVariables(names = c("..level.."))
 #' coverage <- correctCoverageBias(normal.coverage.file, interval.file)
 #'
 #' @export correctCoverageBias
-#' @importFrom ggplot2 ggplot aes_string geom_point geom_line aes
-#'             xlab ylab theme element_text facet_wrap stat_density2d
-#'             scale_alpha_continuous scale_y_sqrt geom_abline
-#'             coord_trans
+#' @importFrom ggplot2 ggplot geom_point geom_line aes
+#'             xlab ylab theme element_text facet_wrap stat_density_2d
+#'             scale_fill_gradientn geom_abline after_stat .data labeller
 #' @importFrom gridExtra grid.arrange
 #' @importFrom stats loess lm predict
 #' @importFrom data.table fwrite
@@ -135,18 +134,22 @@ output.qc.file = NULL) {
         levels = c("Pre-normalized", "Post-normalized"))
     if (log) tumCov$average.coverage <- log(tumCov$average.coverage)
 
-    gp <- ggplot(tumCov, aes_string(x = x, y = "average.coverage"))
+    gp <- ggplot(tumCov, aes(x = .data[[x]], y = .data$average.coverage))
     if (density == "Low") {
-        gp <- gp + geom_point(color = "red", alpha = 0.2)
+        gp <- gp + geom_point(colour = .purecn.colors[["germline"]], alpha = 0.25,
+            size = 0.8, stroke = 0)
     } else if (density == "High") {
-        gp <- gp + geom_point(color = "blue", alpha = 0.1) +
-            stat_density2d(aes(fill = ..level..), geom = "polygon") +
-            scale_alpha_continuous(limits = c(0.1, 0),
-                                   breaks = seq(0, 0.1, by = 0.025))
+        gp <- gp + geom_point(colour = .purecn.colors[["interval"]], alpha = 0.1,
+                size = 0.5, stroke = 0) +
+            stat_density_2d(aes(fill = after_stat(.data$level)), geom = "polygon",
+                alpha = 0.6) +
+            scale_fill_gradientn(colours = .purecn.sequential[-1], guide = "none")
     }
 
     gp + ylab(paste0(if (log) "Log-" else "", "Coverage")) +
-       facet_wrap(~on.target + norm_status, ncol = 2, scales = "free_y")
+       facet_wrap(~on.target + norm_status, ncol = 2, scales = "free_y",
+           labeller = labeller(.multi_line = FALSE)) +
+       .theme_purecn(grid = "y")
 }
 
 .plotGcBias <- function(raw, normalized, medDiploid, plot.max.density) {
@@ -160,7 +163,8 @@ output.qc.file = NULL) {
     plotMed$norm_status <- factor(plotMed$norm_status,
         levels = c("Pre-normalized", "Post-normalized"))
     plotMed$on.target <- factor("on-target", levels = c("on-target", "off-target"))
-    gp <- gp + geom_line(data = plotMed, aes_string(x = "gcIndex", y = "gcNum"), color = "blue") +
+    gp <- gp + geom_line(data = plotMed, aes(x = .data$gcIndex, y = .data$gcNum), colour = .purecn.colors[["fit"]],
+          linewidth = 0.8) +
           xlab("GC content")
     gp
 }
@@ -178,7 +182,8 @@ output.qc.file = NULL) {
     plotMed$on.target <- factor(ifelse(plotMed$on.target, "on-target", "off-target"),
         levels = c("on-target", "off-target"))
     gp <- gp + geom_abline(data = plotMed,
-        aes_string(intercept = "intercept", slope = "slope"), color = "blue")
+        aes(intercept = .data$intercept, slope = .data$slope),
+        colour = .purecn.colors[["fit"]], linewidth = 0.8)
     gp
 }
 

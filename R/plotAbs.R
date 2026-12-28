@@ -3,6 +3,9 @@
 #' This function provides various plots for finding correct purity and ploidy
 #' combinations in the results of a \code{\link{runAbsoluteCN}} call.
 #'
+#' All plots are drawn with \pkg{ggplot2} and printed to the active graphics
+#' device. The plot objects are also returned invisibly, so they can be
+#' modified or saved, for example with \code{ggplot2::ggsave}.
 #'
 #' @param res Return object of the \code{\link{runAbsoluteCN}} function.
 #' @param id Candidate solutions to be plotted. \code{id=1} will draw the
@@ -36,11 +39,15 @@
 #' plotting. Note that bias is reported on an inverse scale; a variant with
 #' mapping bias of 1 has no bias. (\code{type="AF"} and \code{type="BAF"}
 #' only).
-#' @param palette.name The default \code{RColorBrewer} palette.
+#' @param palette.name Deprecated and ignored. Variant groups are now shown
+#' with a fixed, colorblind-safe palette (color: called status, shape: prior).
 #' @param col.snps The color used for germline SNPs.
 #' @param col.chr.shading The color used for shading alternate chromosomes.
-#' @param \dots Additonal parameters passed to the \code{plot} function.
-#' @return Returns \code{NULL}.
+#' @param \dots Ignored; kept for backwards compatibility (arguments were
+#' passed to the base graphics \code{plot} function in earlier versions).
+#' @return Invisibly, the \code{ggplot} object (\code{type="hist"},
+#' \code{"overview"} and \code{"BAF"}), a \code{gtable} (\code{type="AF"}),
+#' or a list of these (\code{type="all"}).
 #' @author Markus Riester
 #' @seealso \code{\link{runAbsoluteCN}}
 #' @examples
@@ -53,18 +60,22 @@
 #' plotAbs(purecn.example.output, 1, type = "BAF", chr="chr2")
 #'
 #' @export plotAbs
-#' @importFrom RColorBrewer brewer.pal
-#' @importFrom grDevices colorRampPalette adjustcolor
-#' @importFrom graphics abline axis boxplot contour hist image
-#'             legend lines par plot text mtext polygon points
-#'             rect strwidth symbols barplot
-#' @importFrom ggplot2 geom_boxplot geom_hline labs
+#' @importFrom ggplot2 ggplot aes geom_point geom_segment geom_hline geom_vline
+#'             geom_col geom_text geom_label geom_rect geom_contour geom_blank
+#'             geom_histogram facet_grid facet_wrap scale_colour_manual
+#'             scale_shape_manual scale_linetype_manual scale_alpha_manual
+#'             scale_fill_gradientn scale_y_continuous scale_x_log10
+#'             sec_axis guide_legend guide_colourbar labs coord_cartesian
+#'             expansion ggplotGrob .data after_stat
+#' @importFrom gridExtra arrangeGrob
+#' @importFrom graphics hist
+#' @importFrom grDevices adjustcolor grey
 plotAbs <- function(res, id = 1,
 type = c("hist", "overview", "BAF", "AF", "all"),
 chr = NULL, germline.only = TRUE, show.contour = FALSE, purity = NULL,
 ploidy = NULL, alpha = TRUE, show.segment.means = c("SNV", "segments", "both"),
-max.mapping.bias = 0.8, palette.name = "Paired",
-col.snps = "#2b6391", col.chr.shading = "#f0f0f0", ...) {
+max.mapping.bias = 0.8, palette.name = NULL,
+col.snps = "#257de0", col.chr.shading = "#f3f3f3", ...) {
     type <- match.arg(type)
 
     if (!is.numeric(id) || id < 1 || id > length(res$results)) {
@@ -74,45 +85,34 @@ col.snps = "#2b6391", col.chr.shading = "#f0f0f0", ...) {
     if (is.null(ploidy)) ploidy <- res$results[[id]]$ploidy
 
     if (type == "hist") {
-        .plotTypeHist(res, id, purity, ploidy, col.snps, ...)
+        p <- .plotTypeHist(res, id, purity, ploidy, col.snps)
     } else if (type == "BAF") {
-        .plotTypeBAF(res, id, chr, alpha, max.mapping.bias,
-                     germline.only, col.snps, col.chr.shading, ...)
+        p <- .plotTypeBAF(res, id, chr, alpha, max.mapping.bias,
+                     germline.only, col.snps, col.chr.shading)
     } else if (type == "AF") {
-        .plotTypeAF(res, id, purity, ploidy, alpha, max.mapping.bias,
-                    match.arg(show.segment.means), palette.name, ...)
+        p <- .plotTypeAF(res, id, purity, ploidy, alpha, max.mapping.bias,
+                    match.arg(show.segment.means), col.snps)
     } else if (type == "all") {
-        ids <- seq_along(res$results)
-        for (i in ids) {
-            par(mfrow = c(1,1))
-            plotAbs(res, i, type = "hist")
+        p <- list()
+        for (i in seq_along(res$results)) {
+            p <- c(p, list(plotAbs(res, i, type = "hist", col.snps = col.snps)))
             if (!is.null(res$input$vcf) &&
                 !is.null(res$results[[i]]$SNV.posterior)) {
-                plotAbs(res, i, type = "BAF", ...)
-                plotAbs(res, i, type = "AF", ...)
+                p <- c(p, list(
+                    plotAbs(res, i, type = "BAF", alpha = alpha,
+                        max.mapping.bias = max.mapping.bias, col.snps = col.snps,
+                        col.chr.shading = col.chr.shading),
+                    plotAbs(res, i, type = "AF", alpha = alpha,
+                        max.mapping.bias = max.mapping.bias,
+                        show.segment.means = show.segment.means, col.snps = col.snps)))
             }
         }
+        return(invisible(p))
     } else {
-        .plotTypeOverview(res, show.contour)
+        p <- .plotTypeOverview(res, show.contour)
     }
-}
-
-.toLines <- function(
-### "segments" already segmented log-ratios into a list for plotting
-ss) {
-    #no lines to draw
-    if (length(ss)<2) return(matrix(1))
-    # avoid the corner case when last SNV is in different segment
-    if (length(ss)>2) ss[length(ss)] <- ss[length(ss)-1]
-
-    #get breakpoints
-    bp <- sapply(2:(length(ss)),function(i) ss[i] != ss[i-1])
-    bp <- c(TRUE, bp)
-    xy.start <- cbind(x=which(bp), y=ss[which(bp)])
-    xy.end <- cbind(x=c(x=which(bp)[-1], length(bp)), y=ss[which(bp)])
-    xy.end.na <- cbind(x=c(x=which(bp)[-1], length(bp)), y=NA)
-    xy <- rbind(xy.end, xy.end.na, xy.start)
-    xy <- xy[order(xy[,1]),]
+    if (is.null(p)) return(invisible(NULL))
+    .printPlot(p)
 }
 
 .matrixTotalPloidyToTumorPloidy <- function(ca) {
@@ -133,32 +133,6 @@ ss) {
     cc
 }
 
-.legend.col <- function(col, lev, ylim){
-    n <- length(col)
-    bx <- par("usr")
-
-    box.cx <- c(bx[2] + (bx[2] - bx[1]) / 1000,
-    bx[2] + (bx[2] - bx[1]) / 1000 + (bx[2] - bx[1]) / 50)
-    box.cy <- c(bx[3], bx[3])
-    box.sy <- (bx[4] - bx[3]) / n
-
-    xx <- rep(box.cx, each = 2)
-
-    pxpd = par("xpd")
-    par(xpd = TRUE)
-    for(i in seq_len(n)){
-        yy <- c(box.cy[1] + (box.sy * (i - 1)),
-        box.cy[1] + (box.sy * (i)),
-        box.cy[1] + (box.sy * (i)),
-        box.cy[1] + (box.sy * (i - 1)))
-        polygon(xx, yy, col = col[i], border = col[i])
-    }
-    axis(side=4, at=c(ylim[1], (ylim[2]+ylim[1])/2, ylim[2]), tick=FALSE,
-    labels=round(c(min(lev), median(lev), max(lev))))
-    mtext("Copy number log-likelihood",side=4,line=2)
-    par(xpd = pxpd)
-}
-
 .getVariantPosteriors <- function(res, id, max.mapping.bias = NULL) {
     r <- res$results[[id]]$SNV.posterior$posteriors
     if (!is.null(r) && !is.null(max.mapping.bias)) {
@@ -166,43 +140,6 @@ ss) {
                r$MAPPING.BIAS <= (2 - max.mapping.bias), ]
     }
     r
-}
-
-.getAFPlotGroups <- function(r, single.mode) {
-    if (single.mode) {
-        groupLevels <- c("dbSNP or POPAF/germline", "dbSNP or POPAF/somatic", "novel/somatic",
-            "novel/germline", "COSMIC/germline", "COSMIC/somatic", "contamination")
-        r$group <- groupLevels[1]
-        r$group[r$prior.somatic < 0.1 & r$ML.SOMATIC] <- groupLevels[2]
-        r$group[r$prior.somatic >= 0.1 & r$ML.SOMATIC] <- groupLevels[3]
-        r$group[r$prior.somatic >= 0.1 & !r$ML.SOMATIC] <- groupLevels[4]
-        r$group[r$prior.somatic >= 0.9 & !r$ML.SOMATIC] <- groupLevels[5]
-        r$group[r$prior.somatic >= 0.9 & r$ML.SOMATIC] <- groupLevels[6]
-        r$group[r$GERMLINE.CONTLOW > 0.9 |
-            r$GERMLINE.CONTHIGH > 0.9] <- groupLevels[7]
-        r$group <- factor(r$group, levels=groupLevels)
-        return(r)
-    }
-    groupLevels <- c("germline", "germline/ML somatic", "somatic",
-        "somatic/ML germline", "contamination")
-    r$group <- groupLevels[1]
-    r$group[r$prior.somatic < 0.1 & r$ML.SOMATIC] <- groupLevels[2]
-    r$group[r$prior.somatic >= 0.1 & r$ML.SOMATIC] <- groupLevels[3]
-    r$group[r$prior.somatic >= 0.1 & !r$ML.SOMATIC] <- groupLevels[4]
-    r$group[r$GERMLINE.CONTLOW > 0.9 |
-        r$GERMLINE.CONTHIGH > 0.9] <- groupLevels[5]
-    r$group <- factor(r$group, levels=groupLevels)
-    r
-}
-
-.plotLogRatios <- function(log.ratio, on.target) {
-    containsOfftarget <- sum(on.target)!=length(on.target)
-    if (!containsOfftarget) return(NULL)
-    myylim <- quantile(subset(log.ratio,
-        !is.infinite(log.ratio)), probs = c(0.0001, 1 - 0.0001), na.rm = TRUE)
-    plot(log.ratio, col=ifelse(on.target, "black", "red"),
-        pch=".",cex=3, ylim=myylim, ylab="log2 ratio")
-    legend("bottomleft", legend=c("On-Target", "Off-Target"), ncol=2, fill=c("black", "red"))
 }
 
 .calcExpectedRatio <- function(C, purity, ploidy) {
@@ -218,7 +155,8 @@ ss) {
         function(x) x$C[1]), function(j) .calcExpectedRatio(j, purity, ploidy)))
 }
 
-.plotTypeHist <- function(res, id, purity, ploidy, col.snps, ...) {
+
+.plotTypeHist <- function(res, id, purity, ploidy, col.snps) {
     seg <- .getDiploidSegments(res$results[[id]]$seg)
 
     custom.solution <- purity != res$results[[id]]$purity &&
@@ -230,439 +168,517 @@ ss) {
                                         .calcExpectedRatio(j, purity, ploidy)))
         names(peak.ideal.means) <- 0:7
     }
-    par.mar <- par("mar")
-    par(mar = c(5, 4, 5, 2) + 0.1)
-
-    main <- paste("Purity:", round(purity, digits = 2),
-                  " Tumor ploidy:", round( ploidy, digits = 3))
+    peak.ideal.means <- peak.ideal.means[is.finite(peak.ideal.means)]
 
     # try to avoid plotting log-ratio outliers from artifacts
-    minLogRatio <- max(min(seg$seg.mean), peak.ideal.means[1]*2)
-    logRatio <- do.call(c, lapply(seq_len(nrow(seg)), function(i)
-                        rep(seg$seg.mean[i], seg$num.mark[i])))
+    minLogRatio <- max(min(seg$seg.mean), peak.ideal.means[1] * 2)
+    logRatio <- rep(seg$seg.mean, seg$num.mark)
     minLogRatio <- min(minLogRatio, quantile(logRatio, probs = 0.01))
     logRatio <- logRatio[logRatio >= minLogRatio]
 
     # estimate genome fractions
     h <- hist(logRatio, breaks = 75, plot = FALSE)
-    h$density <- h$counts / sum(h$counts)
+    d <- data.frame(x = h$mids, y = h$counts / sum(h$counts))
+    w <- min(diff(h$breaks))
 
-    plot(h, freq = FALSE, xlab = "log2 ratio",
-        ylab = "Fraction Genome", main=main, col = col.snps, ...)
-    abline(v= peak.ideal.means, lty = 3, lwd = 2, col = "darkgrey")
-    axis(side = 3, at = peak.ideal.means,
-        labels=names(peak.ideal.means), tick = FALSE, padj = 1)
-    par(mar = par.mar)
+    ggplot(d) +
+        geom_vline(xintercept = peak.ideal.means, colour = .purecn.colors[["fit"]],
+            linetype = "22", linewidth = 0.5) +
+        geom_col(aes(x = .data$x, y = .data$y), width = w * 0.9, fill = col.snps) +
+        scale_x_continuous(name = "Copy number log2 ratio",
+            sec.axis = sec_axis(~ ., breaks = unname(peak.ideal.means),
+                labels = names(peak.ideal.means), name = "Copy number")) +
+        scale_y_continuous(name = "Fraction of genome",
+            expand = expansion(mult = c(0, 0.05))) +
+        labs(title = .plotTitle(res, id, purity, ploidy),
+             subtitle = "Segment log2 ratios weighted by number of intervals; dashed lines: expected log2 ratios of integer copy numbers") +
+        .theme_purecn(grid = "y")
 }
 
-.plotTypeBAF <- function(res, id, chr, alpha, max.mapping.bias,
-                         germline.only, col.snps, col.chr.shading, ...) {
-    if (is.null(res$input$vcf)) {
-        .stopUserError("runAbsoluteCN was run without a VCF file.")
-    }
-    r <- .getVariantPosteriors(res, id, NULL)
-    GoF <- res$results[[id]]$GOF
-    if (is.null(GoF)) {
-        GoF <- .getGoF(res$results[[id]])
-    }
-    r2 <- paste0(round(GoF * 100, digits = 1), "%")
-
-    par(mfrow = c(3,1))
-    par(mar = c(5, 4, 5, 2) + 0.1)
-    main <- paste(
-        "Purity:", round(res$results[[id]]$purity, digits = 2),
-        " Tumor ploidy:", round( res$results[[id]]$ploidy, digits = 3),
-        " SNV log-likelihood:",
-            round(res$results[[id]]$SNV.posterior$llik, digits = 2),
-        " GoF:", r2,
-        " Mean coverage:",
-            paste(round(apply(geno(res$input$vcf)$DP, 2, mean)),
-                  collapse = ";"))
-
-    if (is.null(chr)) {
-        if (germline.only) {
-            idx <- !r$ML.SOMATIC
-        } else {
-            idx <- rep(TRUE, nrow(r))
-        }
-    } else {
-        idx <-r$chr %in% chr
-        if (!sum(idx)) {
-            .stopUserError(paste(chr, collapse = ","),
-            " not valid chromosome name(s). ",
-            "Valid names are: ",
-            paste(unique(r$chr), collapse = ","))
-        }
-        if (germline.only) idx[r$ML.SOMATIC[idx]] <- FALSE
-
-    }
-    if (!is.null(max.mapping.bias)) {
-        idx <- idx & r$MAPPING.BIAS >= max.mapping.bias & r$MAPPING.BIAS <= (2 - max.mapping.bias)
-    }
-    if (!sum(idx)) {
-        flog.warn("No variants to plot")
-        return(invisible())
-    }
-    mypch <- ifelse(r$GERMLINE.CONTHIGH > 0.5, 2,
-        ifelse(r$GERMLINE.CONTLOW>0.5, 3, 20))[idx]
-    myalpha <- ifelse(alpha && nrow(r) > 2000, 2000/nrow(r), 1)
-
-    tmp <- data.frame(
-            chr = levels(r[,1]),
-            start = match(levels(r[,1]), r[idx, 1]),
-            stringsAsFactors=FALSE)
-
-    tmp <- tmp[complete.cases(tmp), , drop = FALSE]
-
-    chr.hash <- res$input$chr.hash
-    if (is.null(chr.hash)) {
-        chr.hash <- .getChrHash(seqlevels(res$input$log.ratio[,1]))
-    }
-    tmp <- tmp[order(.strip.chr.name(tmp$chr, chr.hash)), ]
-    tmp$end <- c(tmp[-1,2]-1, nrow(r))
-    cids <- NULL
-    centromeres <- .getCentromeres(res)
-
-    if (!is.null(centromeres)) {
-        cids <- sapply(tmp$chr, function(x) {
-            i <- start(centromeres)[which(seqnames(centromeres) == x)]
-            which(r$chr[idx]==x & r$start[idx] >= i)[1] })
-    }
-    peak.ideal.means <- .calcIdealPeaks(.getDiploidSegments(res$results[[id]]$seg),
-                                        res$results[[id]]$purity,
-                                        res$results[[id]]$ploidy)
-
-    segment.log.ratio <- res$results[[id]]$seg$seg.mean[r$seg.id]
-    segment.log.ratio.lines <- .toLines(ss=segment.log.ratio[idx])
-    segment.M.log.ratio.lines <- .toLines(
-        peak.ideal.means[as.character(
-        res$results[[id]]$SNV.posterior$posteriors$ML.M.SEGMENT[idx]
-    )])
-
-    # calculate expected segment B-allelic fractions
-    purity <- res$results[[id]]$purity
-    ploidy <- res$results[[id]]$ploidy
-    b1 <- ((purity*r$ML.M.SEGMENT[idx])+(1-purity))/
-        ((purity*r$ML.C[idx])+2*(1-purity))
-    b2 <- 1-b1
-    segment.b1.lines <- .toLines(ss=b1)
-    segment.b2.lines <- .toLines(ss=b2)
-
-    if (!is.null(chr) && length(chr)==1) {
-        x <- r$start[idx]/1000
-        logRatio <- res$input$log.ratio
-        logRatio <- logRatio[seqnames(logRatio) %in% chr]
-        xLogRatio <- start(logRatio)/1000
-        plot(x, r$AR[idx],ylab="B-Allele Frequency",
-            xlab="Pos (kbp)",main=paste(main, " Chromosome:", chr),
-            col=col.snps, pch=mypch, xlim=range(xLogRatio), ...)
-        centromerePos <- NULL
-        if (!is.null(res$input$centromere)) {
-            centromerePos <- start(centromeres)[
-                which(seqnames(centromeres)==chr)]/1000
-        }
-
-        segment.b1.lines[,1] <- x[segment.b1.lines[,1]]
-        segment.b2.lines[,1] <- x[segment.b2.lines[,1]]
-        lines(segment.b1.lines, col="black", lwd=3)
-        lines(segment.b2.lines, col="black", lwd=3)
-
-        abline(h = 0.5, lty = 3, col = "grey")
-        abline(v = centromerePos, lty = 3, col = "grey")
-
-        plot(xLogRatio, logRatio$log.ratio, ylab = "Copy Number log-ratio",
-            xlab = "Pos (kbp)",
-            col = adjustcolor("grey", alpha.f = ifelse(myalpha<1, 0.75, 1)),
-            pch = 20,
-            ylim = c(
-                   min(
-                        suppressWarnings(log2(.calcExpectedRatio(-0.1, purity, ploidy))),
-                        quantile(logRatio$log.ratio, probs = 0.0001), na.rm = TRUE),
-                   max(
-                        max(segment.log.ratio*1.1),
-                        quantile(logRatio$log.ratio, probs = 1 - 0.0001))
-                   ),
-            ...)
-        points(x, r$log.ratio[idx], col=col.snps, pch=mypch)
-        segment.log.ratio.lines[,1] <- x[segment.log.ratio.lines[,1]]
-        lines(segment.log.ratio.lines, col = "black", lwd = 3)
-        segment.M.log.ratio.lines[,1] <- x[segment.M.log.ratio.lines[,1]]
-        lines(segment.M.log.ratio.lines, col = "grey", lwd = 3)
-        abline(h = 0, lty = 3, col = "grey")
-        abline(h = peak.ideal.means, lty=2, col="grey")
-        axis(side = 4,at = peak.ideal.means,
-            labels = names(peak.ideal.means))
-        abline(v = centromerePos, lty = 3, col = "grey")
-        plot(x, r$ML.C[idx], ylab = "Maximum Likelihood Copy Number",
-            xlab = "Pos (kbp)", xlim = range(xLogRatio),
-            ylim = c(0, min(7, max(r$ML.C[!r$ML.SOMATIC]))), ... )
-        points(x, r$ML.M.SEGMENT[idx], col = "grey")
-        abline(v = centromerePos, lty = 3, col = "grey")
-    } else {
-        plot(r$AR[idx],ylab="B-Allele Frequency", xlab="SNV Index",
-            main=main, type="n", ...)
-        rect(tmp$start, par("usr")[3], tmp$end+1, par("usr")[4],
-             col = ifelse(seq(nrow(tmp))%%2, col.chr.shading, "white"), border = NA)
-        .add_allelic_imbalance(r, idx, rho = res$input$mapping.bias.rho)
-        rect(par("usr")[1], par("usr")[3], par("usr")[2], par("usr")[4])
-        points(r$AR[idx], col=adjustcolor(col.snps, alpha.f=myalpha), pch=mypch)
-        lines(segment.b1.lines, col = "black", lwd = 3)
-        lines(segment.b2.lines, col = "black", lwd = 3)
-        axis(side = 3, at = (tmp[,3]+tmp[,2])/2,
-            labels = .strip.chr.name(tmp[,1], chr.hash),
-            tick = FALSE, padj = 1)
-        abline(h = 0.5, lty = 3, col = "grey")
-        #abline(v=tmp[,2], lty=3, col="grey")
-        abline(v = cids, lty = 3, col = "grey")
-        main <- paste("SCNA-fit log-likelihood:",
-            round(res$results[[id]]$log.likelihood, digits = 2))
-
-        myylim <- quantile(subset(r$log.ratio,
-            !is.infinite(r$log.ratio)), probs = c(0.001, 1 - 0.001), na.rm = TRUE)
-        myylim[1] <- floor(myylim[1])
-        myylim[2] <- ceiling(myylim[2])
-
-        plot(r$log.ratio[idx], ylab = "Copy Number log-ratio",
-            xlab = "SNV Index",
-            main = main, ylim = myylim, type = "n", ...)
-        rect(tmp$start, par("usr")[3], tmp$end+1, par("usr")[4],
-             col=ifelse(seq(nrow(tmp))%%2, col.chr.shading, "white"), border=NA)
-        rect(par("usr")[1], par("usr")[3], par("usr")[2], par("usr")[4])
-        points(r$log.ratio[idx], col=adjustcolor(col.snps, alpha.f=myalpha), pch=mypch)
-        lines(segment.log.ratio.lines, col = "black", lwd = 3)
-        lines(segment.M.log.ratio.lines, col = "grey", lwd = 3)
-
-        abline(h = 0, lty = 3, col = "grey")
-        abline(v = cids, lty=3, col = "grey")
-        abline(h = peak.ideal.means, lty = 2, col = "grey")
-        axis(side = 4, at = peak.ideal.means,
-            labels=names(peak.ideal.means))
-
-        plot(r$ML.M.SEGMENT[idx], ylab = "Maximum Likelihood Copy Number",
-            xlab = "SNV Index",
-            ylim = c(0,min(7, max(r$ML.C[!r$ML.SOMATIC]))), col = "grey",
-            type ="n", ... )
-        rect(tmp$start, par("usr")[3], tmp$end+1, par("usr")[4],
-             col=ifelse(seq(nrow(tmp))%%2, col.chr.shading, "white"), border = NA)
-        rect(par("usr")[1], par("usr")[3], par("usr")[2], par("usr")[4])
-        points(r$ML.M.SEGMENT[idx], col = "grey")
-        points(r$ML.C[idx], col = "black")
-        abline(v = cids, lty = 3, col = "grey")
-    }
-}
-
-.plotTypeAF <- function(res, id, purity, ploidy, alpha, max.mapping.bias,
-                        show.segment.means, palette.name, ...) {
-    if (is.null(res$input$vcf)) {
-        .stopUserError("runAbsoluteCN was run without a VCF file.")
-    }
-    r <- .getVariantPosteriors(res, id, max.mapping.bias)
-
-    vcf <- res$input$vcf[res$results[[id]]$SNV.posterior$vcf.ids]
-    mbqs <- median(.getBQFromVcf(vcf, res$input$args$filterVcf$tumor.id.in.vcf), na.rm = TRUE)
-    # should not happen, but avoid crash if it does
-    if (is.na(mbqs) || is.null(mbqs) || !length(mbqs)) mbqs <- 30
-    # brwer.pal requires at least 3 levels
-
-    r <- .getAFPlotGroups(r, is.null(info(vcf)$SOMATIC))
-    r <- r[order(r$group), ]
-
-    tmp <- I(brewer.pal(max(nlevels(r$group), 3),
-        name = palette.name))
-
-    mycol.palette <- data.frame(
-        group = levels(r$group),
-        color = tmp[seq_len(nlevels(r$group))]
-    )
-
-    mycol.palette$pch <- seq_len(nrow(mycol.palette))
-
-    mycol <- mycol.palette$color[
-        match(as.character(r$group), mycol.palette$group)]
-    mypch <- mycol.palette$pch[
-        match(as.character(r$group), mycol.palette$group)]
-
-    main.color <- sort(table(mycol), decreasing = TRUE)[1]
-
-    par(mfrow = c(2, 2))
-    myalpha <- ifelse(alpha && nrow(r) > 2000, 2000 / nrow(r), 1)
-    myalpha <- 1
-    mycex <- log10(r$depth *r$MAPPING.BIAS) - 1
-
-    seg <- .getDiploidSegments(res$results[[id]]$seg)
-    mylogratio.xlim <- quantile(subset(r$log.ratio,
-            !is.infinite(r$log.ratio)), probs = c(0.001, 1 - 0.001), na.rm = TRUE)
-
-    peak.ideal.means <- .calcIdealPeaks(seg, purity, ploidy)
-    scatter.labels <- paste0(r$ML.C, "m", r$ML.M)[!r$ML.SOMATIC]
-    idx.labels <- !duplicated(scatter.labels) &
-        as.character(r$ML.C[!r$ML.SOMATIC]) %in%
-        names(peak.ideal.means)
-
-    idx.nna <- !is.na(r$ML.M) & !r$ML.SOMATIC
-    y <- sapply(split(r$AR[idx.nna], paste(r$ML.M, r$seg.id)[idx.nna]), mean)
-    x <- sapply(split(r$log.ratio[idx.nna], paste(r$ML.M, r$seg.id)[idx.nna]), mean)
-    mlm <- sapply(split(r$ML.M[idx.nna], paste(r$ML.M, r$seg.id)[idx.nna]), mean)
-    mlc <- sapply(split(r$ML.C[idx.nna], paste(r$ML.M, r$seg.id)[idx.nna]), mean)
-    size <- sapply(split(r$ML.M[idx.nna], paste(r$ML.M, r$seg.id)[idx.nna]), length)
-
-    if (show.segment.means %in% c("both", "SNV")) {
-        plot(r$log.ratio[!r$ML.SOMATIC], r$AR[!r$ML.SOMATIC],
-            col = adjustcolor(mycol[!r$ML.SOMATIC], alpha.f = myalpha), pch = mypch[!r$ML.SOMATIC],
-            xlab = "Copy Number log-ratio", ylab = "Allelic fraction (germline)",
-            xlim = mylogratio.xlim
-            )
-        if (show.segment.means == "both") points(x, y,
-           col = adjustcolor("orange", alpha.f = 0.2),pch = 20,cex = log2(size))
-    } else {
-        plot(x, y,
-            col = adjustcolor("orange", alpha.f = 0.5), pch = 20,cex = log2(size),
-            xlab = "Copy Number log-ratio", ylab = "Allelic fraction (germline)",
-            xlim = mylogratio.xlim
-            )
-    }
-    if (sum(idx.labels, na.rm = TRUE)) {
-        text(
-            x=peak.ideal.means[
-                as.character(r$ML.C[!r$ML.SOMATIC])][idx.labels],
-            y=r$ML.AR[!r$ML.SOMATIC][idx.labels],
-            labels=scatter.labels[idx.labels]
-        )
-    }
-    plot(r$AR, log2(r$depth),col=adjustcolor(mycol, alpha.f=myalpha),
-        pch=mypch, #cex=mycex,
-        xlab="Allelic fraction", ylab="Coverage (log2)")
-
-    if (sum(r$ML.SOMATIC)>0) {
-
-        scatter.labels <- paste0(r$ML.C,"m", r$ML.M)[r$ML.SOMATIC]
-
-        idx.labels <- !duplicated(scatter.labels) &
-            as.character(r$ML.C[r$ML.SOMATIC]) %in%
-            names(peak.ideal.means)
-
-        plot(r$log.ratio[r$ML.SOMATIC], r$AR[r$ML.SOMATIC],
-            col=mycol[r$ML.SOMATIC], pch=mypch[r$ML.SOMATIC],
-            #cex=mycex[r$ML.SOMATIC],
-            xlab="Copy Number log-ratio",
-            ylab="Allelic fraction (somatic)",
-            xlim=mylogratio.xlim
-            )
-        legend("topright", legend=as.character(mycol.palette$group),
-            col=mycol.palette$color,
-            pch=mycol.palette$pch, cex=0.8)
-
-        estimatedContRate <-
-            res$results[[id]]$SNV.posterior$posterior.contamination
-        if (!is.null(estimatedContRate) &&
-            estimatedContRate > min(r$AR[r$ML.SOMATIC])) {
-            abline(h=estimatedContRate, col="red")
-            text(x=mylogratio.xlim[1], y=estimatedContRate+0.02,
-                labels="Contamination", col="red", pos=4)
-        }
-        if (sum(idx.labels, na.rm = TRUE)) {
-            text(x=peak.ideal.means[
-                as.character(r$ML.C[r$ML.SOMATIC])][idx.labels],
-                y=r$ML.AR[r$ML.SOMATIC][idx.labels],
-                labels=scatter.labels[idx.labels])
-        }
-        idxSomatic <- !grepl("germline|dbSNP or POPAF|contamination", as.character(r$group))
-        if (sum(idxSomatic)) {
-            colSomatic <- mycol.palette$color[match(names(sort(table(r$group[idxSomatic]),
-                decreasing=TRUE)[1]), mycol.palette$group)]
-            hist(r$CELLFRACTION[idxSomatic], col=colSomatic,
-                xlab="Cellular fraction", main="")
-            cellFractions <- seq(0.01,1,0.01)
-            power <- sapply(cellFractions, function(pw)
-                calculatePowerDetectSomatic(mean(r$depth, na.rm = TRUE),
-                    purity = purity, ploidy = ploidy, cell.fraction = pw,
-                    error = 10^(-mbqs / 10), verbose = FALSE)$power)
-            if (max(power) > 0.8) {
-                minFraction <- cellFractions[which(power > 0.8)[1]]
-                abline(v = minFraction)
-                axis(side = 3, at = minFraction,
-                    labels = paste("Power 0.8 at BQ", mbqs),
-                    tick = FALSE, padj = 1)
-            } else {
-                abline(v = 1)
-                axis(side = 3, at = 1,
-                    labels=paste("Power", round(max(power),digits = 2), "at BQ", mbqs),
-                    tick = FALSE, padj = 1)
-            }
-        }
-    } else {
-        legend("bottomright", legend = as.character(mycol.palette$group),
-            col = mycol.palette$color, pch = mycol.palette$pch)
-    }
-}
-
-.plotTypeOverview <- function(res, show.contour, ...) {
-    mycol <-  ifelse(sapply(res$results, function(x) x$flag), "yellow",
-        "white")
-    mycolBg <-  ifelse(sapply(res$results, function(x) x$flag), "black",
-        "black")
-    myfont <-  ifelse(sapply(res$results, function(x) x$flag), 1, 1)
-    main <- NULL
-    parm <- par("mar")
-    par(mar = c(5, 4, 4, 4) + 0.1)
+.plotTypeOverview <- function(res, show.contour) {
     xc <- .matrixTotalPloidyToTumorPloidy(res$candidates$all)
     xc[is.infinite(xc)] <- min(xc[!is.infinite(xc)], na.rm = TRUE)
     xc[is.na(xc)] <- min(xc[!is.infinite(xc)], na.rm = TRUE)
     xc[xc < quantile(xc, p = 0.2)] <- quantile(xc, probs = 0.2)
 
-    mycol.image <- colorRampPalette(rev(brewer.pal(n = 7,
-        name = "RdYlBu")))(100)
-    image(as.numeric(colnames(xc)), as.numeric(rownames(xc)),
-        t(xc) - max(xc), col = mycol.image, xlab = "Purity",
-        ylab = "Ploidy",main = main,...)
-    .legend.col(col = mycol.image, lev = min(xc):max(xc),
-        ylim = quantile(as.numeric(rownames(xc)), probs = c(0,1)))
+    # cell boundaries halfway between grid points (grid is not uniform)
+    edges <- function(v) {
+        m <- (v[-1] + v[-length(v)]) / 2
+        w <- if (length(v) > 1) diff(v) else 0.05
+        list(lo = c(v[1] - w[1] / 2, m), hi = c(m, v[length(v)] + w[length(w)] / 2))
+    }
+    yv <- as.numeric(rownames(xc))
+    xv <- as.numeric(colnames(xc))
+    ey <- edges(yv)
+    ex <- edges(xv)
+    d <- expand.grid(i = seq_along(yv), j = seq_along(xv))
+    d$ploidy <- yv[d$i]
+    d$purity <- xv[d$j]
+    d$y0 <- ey$lo[d$i]
+    d$y1 <- ey$hi[d$i]
+    d$x0 <- ex$lo[d$j]
+    d$x1 <- ex$hi[d$j]
+    d$z <- as.vector(xc) - max(xc)
+    opt <- data.frame(rank = seq_along(res$results),
+        purity = sapply(res$results, function(x) x$purity),
+        ploidy = sapply(res$results, function(x) x$ploidy),
+        flagged = sapply(res$results, function(x) isTRUE(x$flag)))
+    opt <- opt[order(-opt$rank), ]     # rank 1 on top
 
-    if (show.contour) contour(as.numeric(colnames(xc)),
-        as.numeric(rownames(xc)), t(xc), add = TRUE)
-
-    symbols(x = sapply(res$results, function(x) min(0.95, x$purity)) - 0.02,
-        y = sapply(res$results, function(x) x$ploidy) - 0.1,
-        circles = rep(mean(sapply(seq_along(res$results), strwidth,
-            cex = 1.25)), length(res$results)),
-        bg = mycolBg, inches = FALSE, add = TRUE)
-
-    text( sapply(res$results, function(x) min(0.95, x$purity)) - 0.02,
-        sapply(res$results, function(x) x$ploidy) - 0.1,
-        seq_along(res$results), col = mycol, cex = 1.2, font = myfont)
-    par(mar=parm)
+    p <- ggplot(d, aes(x = .data$purity, y = .data$ploidy)) +
+        geom_rect(aes(xmin = .data$x0, xmax = .data$x1, ymin = .data$y0,
+            ymax = .data$y1, fill = .data$z))
+    if (show.contour) {
+        p <- p + geom_contour(aes(z = .data$z), colour = "white", linewidth = 0.3,
+            alpha = 0.7, bins = 8)
+    }
+    sampleid <- res$input$sampleid
+    p + geom_point(data = opt, shape = 21, size = 6.5, stroke = 0.6,
+            colour = "#191919",
+            fill = ifelse(opt$flagged, "#f2a600", "white")) +
+        geom_text(data = opt, aes(label = .data$rank), size = 3,
+            colour = "#191919", fontface = "bold") +
+        scale_fill_gradientn(colours = .purecn.sequential,
+            name = "Copy-number log-likelihood (relative to maximum)",
+            guide = guide_colourbar(title.position = "top",
+                theme = theme(legend.key.width = unit(14, "lines"),
+                              legend.key.height = unit(0.5, "lines")))) +
+        scale_x_continuous(name = "Purity", expand = expansion(0)) +
+        scale_y_continuous(name = "Tumor ploidy", expand = expansion(0)) +
+        labs(title = paste(c(if (!is.null(sampleid) && length(sampleid)) sampleid,
+                "local optima"), collapse = "  \u00b7  "),
+             subtitle = "Numbers: rank of each solution; amber: flagged solution") +
+        .theme_purecn()
 }
 
-.add_allelic_imbalance <- function(r, idx, rho) {
+# ------------------------------------------------------------------ BAF plot
+
+# Allelic imbalance of segments, from 0 (none) to 1 (strong), for variants
+# with position-specific mapping bias information.
+.allelicImbalanceScore <- function(r, idx, rho) {
     rr <- r[idx & !r$FLAGGED & r$pon.count > 0 & !is.na(r$ML.M), ]
-    if (!nrow(rr)) return()
+    if (!nrow(rr)) return(NULL)
     size <- round(mean(rr$depth))
     if (is.null(rho)) rho <- 1 / (1 + size)
     max_value <- dbetabinom(round(size * 0.5), size = size, prob = 0.5,
         rho = rho, log = TRUE)
     min_value <- (dbetabinom(round(size * 0.8), size = size, prob = 0.5,
         rho = rho, log = TRUE) - min(max_value, 0)) * 20
-    zz <- sapply(split(rr$ALLELIC.IMBALANCE, rr$seg.id), function(x) sum(x - min(max_value, 0)))
+    zz <- sapply(split(rr$ALLELIC.IMBALANCE, rr$seg.id),
+        function(x) sum(x - min(max_value, 0)))
     zz[zz > 0] <- 0
     zz[zz < min_value] <- min_value
-    cols <- .brewer_continuous(-1*c(0,min_value,zz))[-(1:2)]
-    bx <- par("usr")
-    points(seq(sum(idx)), y = rep(par("usr")[3], sum(idx)),
-        col = cols[as.character(r$seg.id)][idx], pch = "|")
-}
-.brewer_continuous <- function (x.val, pal = "Greys",
-    max.x.val = max(x.val, na.rm = TRUE),
-    min.x.val = min(x.val, na.rm = TRUE)) {
-    n <- min(length(levels(as.factor(x.val))), 9)
-    x.val <- x.val - min.x.val + 0.1
-    if (!is.factor(x.val)) {
-        x.val <- as.factor(ceiling(x.val/max.x.val * n))
-    }    
-    cols <- colorRampPalette(brewer.pal(9, pal))(n + 1)
-    col.vec <- rep("", length(x.val))
-    for (i in 1:length(levels(x.val))) col.vec[x.val == levels(x.val)[i]] = cols[i]
-    col.vec[col.vec == ""] <- NA
-    names(col.vec) <- names(x.val)
-    col.vec
+    zz / min_value
 }
 
+.plotTypeBAF <- function(res, id, chr, alpha, max.mapping.bias,
+                         germline.only, col.snps, col.chr.shading,
+                         max.C = 8) {
+    if (is.null(res$input$vcf)) {
+        .stopUserError("runAbsoluteCN was run without a VCF file.")
+    }
+    sol <- res$results[[id]]
+    p <- sol$purity
+    tau <- sol$ploidy
+    cols <- .purecn.colors
+    cols[["germline"]] <- col.snps
+    cols[["band"]] <- col.chr.shading
+
+    r <- .getVariantPosteriors(res, id, NULL)
+    if (!is.null(chr)) {
+        if (!any(r$chr %in% chr) && !any(as.character(seqnames(res$input$log.ratio)) %in% chr)) {
+            .stopUserError(paste(chr, collapse = ","),
+                " not valid chromosome name(s). ",
+                "Valid names are: ",
+                paste(unique(r$chr), collapse = ","))
+        }
+    }
+    idx <- if (germline.only) !r$ML.SOMATIC else rep(TRUE, nrow(r))
+    if (!is.null(max.mapping.bias)) {
+        idx <- idx & r$MAPPING.BIAS >= max.mapping.bias &
+            r$MAPPING.BIAS <= (2 - max.mapping.bias)
+    }
+    imbalance <- .allelicImbalanceScore(r, idx, rho = res$input$mapping.bias.rho)
+
+    chr.hash <- res$input$chr.hash
+    if (is.null(chr.hash)) {
+        chr.hash <- .getChrHash(seqlevels(res$input$log.ratio))
+    }
+    num2chr <- setNames(as.character(chr.hash$chr), chr.hash$number)
+
+    # --- data
+    snv <- data.frame(chr = as.character(r$chr), pos = r$start, baf = r$AR,
+        log.ratio = r$log.ratio, somatic = r$ML.SOMATIC, seg.id = r$seg.id,
+        M = r$ML.M.SEGMENT,
+        contamination = r$GERMLINE.CONTHIGH > 0.5 | r$GERMLINE.CONTLOW > 0.5)
+    snv$imbalance <- if (is.null(imbalance)) 0 else {
+        x <- imbalance[as.character(snv$seg.id)]
+        x[is.na(x)] <- 0
+        x
+    }
+    M.seg <- tapply(snv$M, snv$seg.id, function(x) x[1])
+    snv <- snv[idx, ]
+    lr <- res$input$log.ratio
+    iv <- data.frame(chr = as.character(seqnames(lr)),
+        pos = (start(lr) + end(lr)) / 2, log.ratio = lr$log.ratio)
+    iv <- iv[is.finite(iv$log.ratio), ]
+    seg <- sol$seg
+    seg <- data.frame(id = seq_len(nrow(seg)),
+        chr = num2chr[as.character(seg$chrom)],
+        start = seg$loc.start, end = seg$loc.end, seg.mean = seg$seg.mean,
+        C = sol$ML.C, N = if (is.null(seg$N)) 2 else seg$N,
+        subclonal = if (is.null(sol$ML.Subclonal)) FALSE else sol$ML.Subclonal)
+    seg$M <- as.numeric(M.seg[as.character(seg$id)])
+    seg$M[seg$N < 2] <- NA                 # haploid chrX/Y of males
+    seg$b1 <- with(seg, (p * M + (1 - p)) / (p * C + 2 * (1 - p)))
+    seg$b2 <- 1 - seg$b1
+
+    chrs <- .orderChromosomes(c(iv$chr, seg$chr), chr.hash)
+    if (!is.null(chr)) chrs <- intersect(chrs, chr)
+    iv <- iv[iv$chr %in% chrs, ]
+    snv <- snv[snv$chr %in% chrs, ]
+    seg <- seg[seg$chr %in% chrs, ]
+    single <- length(chrs) == 1
+
+    len <- pmax(tapply(iv$pos, factor(iv$chr, chrs), max, default = 0),
+        tapply(seg$end, factor(seg$chr, chrs), max, default = 0), na.rm = TRUE)
+    L <- .genomeLayout(chrs, len)
+    iv$x <- L$x(iv$chr, iv$pos)
+    snv$x <- L$x(snv$chr, snv$pos)
+    seg$x0 <- L$x(seg$chr, seg$start)
+    seg$x1 <- L$x(seg$chr, seg$end)
+
+    panels <- c("B-allele frequency", "Copy number log2 ratio", "Copy number")
+    P <- function(i) factor(panels[i], levels = panels)
+
+    snv$kind <- ifelse(snv$contamination, "contamination",
+        ifelse(snv$somatic, "somatic", "germline"))
+    pts.baf <- data.frame(x = snv$x, y = snv$baf, panel = P(rep(1, nrow(snv))),
+        kind = snv$kind)
+    fit.baf <- rbind(
+        data.frame(x0 = seg$x0, x1 = seg$x1, y = seg$b1, panel = P(rep(1, nrow(seg)))),
+        data.frame(x0 = seg$x0, x1 = seg$x1, y = seg$b2, panel = P(rep(1, nrow(seg)))))
+    fit.baf <- fit.baf[is.finite(fit.baf$y), ]
+
+    lr.lim <- quantile(iv$log.ratio, c(0.001, 0.999))
+    lr.lim <- c(floor(lr.lim[1] * 2) / 2, ceiling(lr.lim[2] * 2) / 2)
+    squish <- function(y, lim) pmin(pmax(y, lim[1]), lim[2])
+    pts.lr <- data.frame(x = iv$x, y = squish(iv$log.ratio, lr.lim),
+        panel = P(rep(2, nrow(iv))))
+    pts.snv.lr <- if (single) data.frame(x = snv$x, y = squish(snv$log.ratio, lr.lim),
+        panel = P(rep(2, nrow(snv))), kind = snv$kind) else NULL
+    fit.lr <- data.frame(x0 = seg$x0, x1 = seg$x1,
+        y = squish(seg$seg.mean, lr.lim), panel = P(rep(2, nrow(seg))))
+
+    peaks <- .calcIdealPeaks(.getDiploidSegments(sol$seg), p, tau)
+    # haploid chrX/Y of males: R = 2/Nref * (p C + (1 - p)) / (p tau + 2 (1 - p)),
+    # with the same log-ratio offset as the diploid peaks
+    haploid <- single && nrow(seg) &&
+        sum((seg$end - seg$start)[seg$N < 2]) > 0.5 * sum(seg$end - seg$start)
+    if (haploid && "2" %in% names(peaks)) {
+        D <- p * tau + 2 * (1 - p)
+        d <- peaks[["2"]] - log2((2 * p + 2 * (1 - p)) / D)
+        n.ref <- if (identical(res$input$sex.reference, "M")) 1 else 2
+        C <- as.numeric(names(peaks))
+        peaks <- setNames(log2(2 / n.ref * (p * C + (1 - p)) / D) + d, names(peaks))
+    }
+    peaks <- peaks[is.finite(peaks) & peaks >= lr.lim[1] & peaks <= lr.lim[2]]
+    ref.lr <- data.frame(y = unname(peaks), label = paste0("C=", names(peaks)),
+        panel = P(rep(2, length(peaks))))
+
+    ymax <- min(max(c(4, seg$C), na.rm = TRUE), max.C)
+    cn <- rbind(
+        data.frame(x0 = seg$x0, x1 = seg$x1, y = pmin(seg$C, ymax), what = "total",
+            subclonal = seg$subclonal),
+        data.frame(x0 = seg$x0, x1 = seg$x1, y = seg$M, what = "minor",
+            subclonal = seg$subclonal))
+    cn <- cn[is.finite(cn$y), ]
+    cn$panel <- P(rep(3, nrow(cn)))
+    high <- seg[seg$C > ymax, ]
+    ref.cn <- data.frame(y = 0:floor(ymax), panel = P(rep(3, floor(ymax) + 1)))
+    blank <- data.frame(x = NA_real_, y = c(if (is.null(imbalance)) 0 else -0.07, if (single) 1.1 else 1,
+        lr.lim, -0.15, ymax + 0.6), panel = P(c(1, 1, 2, 2, 3, 3)))
+    xr <- range(c(L$bands$x0, L$bands$x1))
+    lab.x <- xr[2] + diff(xr) * 0.006
+
+    kinds <- intersect(c("germline", "somatic", "contamination"), unique(snv$kind))
+    keys <- c(kinds, "fit", "total", if (any(cn$what == "minor")) "minor")
+    key.labels <- c(germline = "germline SNP", somatic = "somatic variant",
+        contamination = "possible contamination", fit = "PureCN fit",
+        total = "total copy number", minor = "minor copy number")
+    key.shape <- c(germline = 16, somatic = 16, contamination = 2, fit = NA,
+        total = NA, minor = NA)
+    key.lty <- c(germline = 0, somatic = 0, contamination = 0, fit = 1,
+        total = 1, minor = 2)
+    alpha.pts <- if (!alpha) 1 else if (single) 0.6 else
+        min(0.6, max(0.12, 2000 / max(1, nrow(snv)) * 0.3))
+
+    g <- ggplot() + .genomeBands(L, fill = cols[["band"]]) +
+        geom_blank(data = blank, aes(x = .data$x, y = .data$y)) +
+        geom_blank(data = data.frame(x = xr), aes(x = .data$x), inherit.aes = FALSE) +
+        geom_hline(data = data.frame(y = 0.5, panel = P(1)),
+            aes(yintercept = .data$y), colour = cols[["ref"]], linewidth = 0.3) +
+        geom_hline(data = ref.lr, aes(yintercept = .data$y), colour = cols[["ref"]],
+            linewidth = 0.3) +
+        geom_hline(data = ref.cn, aes(yintercept = .data$y), colour = cols[["grid"]],
+            linewidth = 0.3) +
+        geom_text(data = ref.lr, aes(x = lab.x, y = .data$y, label = .data$label),
+            hjust = 0, size = 2.6, colour = cols[["text2"]]) +
+        geom_point(data = pts.lr, aes(x = .data$x, y = .data$y),
+            colour = cols[["interval"]], size = 0.35, stroke = 0,
+            alpha = if (single) 0.35 else 0.08)
+    if (!is.null(imbalance) && any(snv$imbalance > 0.05)) {
+        ai <- snv[snv$imbalance > 0.05, ]
+        g <- g + geom_segment(data = data.frame(x = ai$x, panel = P(rep(1, nrow(ai)))),
+            aes(x = .data$x, xend = .data$x), y = -0.065, yend = -0.02,
+            colour = grDevices::grey(1 - 0.85 * ai$imbalance), linewidth = 0.3)
+    }
+    g <- g +
+        geom_point(data = rbind(pts.baf, pts.snv.lr),
+            aes(x = .data$x, y = .data$y, colour = .data$kind, shape = .data$kind),
+            size = if (single) 1.1 else 0.55, stroke = if (single) 0.4 else 0.25,
+            alpha = alpha.pts) +
+        geom_segment(data = rbind(fit.baf, fit.lr), aes(x = .data$x0, xend = .data$x1,
+            y = .data$y, yend = .data$y, colour = "fit"), linewidth = 0.9) +
+        geom_segment(data = cn, aes(x = .data$x0, xend = .data$x1, y = .data$y,
+            yend = .data$y, colour = .data$what, linetype = .data$what,
+            alpha = .data$subclonal), linewidth = 0.8)
+    if (!nrow(snv)) {
+        g <- g + geom_text(data = data.frame(x = mean(xr), y = 0.5, panel = P(1),
+            label = if (haploid) "no heterozygous SNPs: haploid in this sample"
+                    else "no heterozygous SNPs"),
+            aes(x = .data$x, y = .data$y, label = .data$label), vjust = -0.6,
+            size = 3, colour = cols[["text2"]])
+    }
+    if (nrow(high)) {
+        g <- g + geom_label(data = data.frame(x = (high$x0 + high$x1) / 2, y = ymax,
+            label = format(round(high$C, 1), nsmall = 1), panel = P(rep(3, nrow(high)))),
+            aes(x = .data$x, y = .data$y, label = .data$label), size = 2.5,
+            linewidth = 0, label.padding = unit(0.1, "lines"), fill = "white",
+            colour = cols[["total"]], vjust = 0)
+    }
+    # centromeres: arm-level events are easy to spot
+    cen <- tryCatch(.getCentromeres(res), error = function(e) NULL)
+    if (length(cen)) {
+        cen <- data.frame(chr = as.character(seqnames(cen)),
+            pos = (start(cen) + end(cen)) / 2)
+        cen <- cen[cen$chr %in% chrs & !duplicated(cen$chr), ]
+        cen <- cen[cen$pos < len[cen$chr], ]
+    }
+    if (length(cen) && nrow(cen)) {
+        cen$x <- L$x(cen$chr, cen$pos)
+        g <- g + geom_vline(xintercept = cen$x, colour = "#bdbdbd",
+            linewidth = if (single) 0.35 else 0.25, linetype = "12")
+        if (single) {
+            arms <- data.frame(x = c((xr[1] + cen$x) / 2, (cen$x + xr[2]) / 2),
+                label = c("p arm", "q arm"), panel = P(c(1, 1)))
+            # acrocentric chromosomes: no data on the p arm
+            if (sub("^chr", "", chrs) %in% c("13", "14", "15", "21", "22")) {
+                arms <- arms[2, ]
+            }
+            g <- g + geom_text(data = arms, aes(x = .data$x, label = .data$label),
+                y = 1.06, size = 2.6, colour = cols[["text2"]], vjust = 0)
+        }
+    }
+    cov <- tryCatch(paste(round(apply(geno(res$input$vcf)$DP, 2, mean, na.rm = TRUE)),
+        collapse = ";"), error = function(e) NULL)
+    g + .genomeScale(L) +
+        scale_colour_manual(name = NULL, values = cols[keys], limits = keys,
+            labels = key.labels[keys],
+            guide = guide_legend(nrow = 1, override.aes = list(size = 2.2, alpha = 1,
+                colour = unname(cols[keys]), linewidth = 0.8,
+                linetype = unname(key.lty[keys]), shape = unname(key.shape[keys])))) +
+        scale_shape_manual(values = c(germline = 16, somatic = 16, contamination = 2),
+            guide = "none") +
+        scale_linetype_manual(values = c(total = "solid", minor = "22"),
+            limits = c("total", "minor"), guide = "none") +
+        scale_alpha_manual(values = c(`FALSE` = 1, `TRUE` = 0.45), guide = "none") +
+        facet_grid(panel ~ ., scales = "free_y", switch = "y") +
+        scale_y_continuous(name = NULL, expand = expansion(mult = 0.02),
+            breaks = .bafPanelBreaks) +
+        labs(title = .plotTitle(res, id),
+             subtitle = .plotSubtitle(sol, if (!is.null(cov)) paste("mean coverage", cov))) +
+        coord_cartesian(clip = "off") +
+        .theme_purecn() +
+        theme(strip.placement = "outside",
+              strip.text.y.left = element_text(angle = 90, hjust = 0.5),
+              axis.text.x = element_text(size = if (single) 8 else 7),
+              panel.spacing.y = unit(0.9, "lines"),
+              plot.margin = margin(8, 28, 6, 6))
+}
+
+# The BAF panel (the only one with a lower limit near 0) gets fixed breaks
+.bafPanelBreaks <- function(lim) {
+    if (lim[1] > -0.2 && lim[2] < 1.3) return(c(0, 0.25, 0.5, 0.75, 1))
+    pretty(lim)
+}
+
+# ------------------------------------------------------------------ AF plot
+
+# Variant classes for the AF plot: color = PureCN call, shape = prior
+.getAFPlotClasses <- function(r, single.mode) {
+    r$call <- ifelse(r$GERMLINE.CONTLOW > 0.9 | r$GERMLINE.CONTHIGH > 0.9,
+        "contamination", ifelse(r$ML.SOMATIC, "somatic", "germline"))
+    r$call <- factor(r$call, levels = c("germline", "somatic", "contamination"))
+    if (single.mode) {
+        r$prior <- ifelse(r$prior.somatic >= 0.9, "COSMIC",
+            ifelse(r$prior.somatic >= 0.1, "novel", "dbSNP or POPAF"))
+        r$prior <- factor(r$prior, levels = c("dbSNP or POPAF", "novel", "COSMIC"))
+    } else {
+        r$prior <- factor(ifelse(r$prior.somatic >= 0.1, "somatic in VCF",
+            "germline in VCF"), levels = c("germline in VCF", "somatic in VCF"))
+    }
+    r
+}
+
+.sharedLegend <- function(p) {
+    g <- ggplotGrob(p)
+    i <- which(grepl("guide-box", g$layout$name) &
+        !vapply(g$grobs, inherits, logical(1), "zeroGrob"))
+    if (!length(i)) return(NULL)
+    g$grobs[[i[1]]]
+}
+
+.plotTypeAF <- function(res, id, purity, ploidy, alpha, max.mapping.bias,
+                        show.segment.means, col.snps) {
+    if (is.null(res$input$vcf)) {
+        .stopUserError("runAbsoluteCN was run without a VCF file.")
+    }
+    cols <- .purecn.colors
+    cols[["germline"]] <- col.snps
+    r <- .getVariantPosteriors(res, id, max.mapping.bias)
+
+    vcf <- res$input$vcf[res$results[[id]]$SNV.posterior$vcf.ids]
+    mbqs <- median(.getBQFromVcf(vcf, res$input$args$filterVcf$tumor.id.in.vcf), na.rm = TRUE)
+    # should not happen, but avoid crash if it does
+    if (is.na(mbqs) || is.null(mbqs) || !length(mbqs)) mbqs <- 30
+
+    r <- .getAFPlotClasses(r, is.null(info(vcf)$SOMATIC))
+    shapes <- setNames(c(16, 17, 15)[seq_len(nlevels(r$prior))], levels(r$prior))
+    call.cols <- cols[c("germline", "somatic", "contamination")]
+    alpha.pts <- if (alpha && nrow(r) > 2000) max(0.15, 2000 / nrow(r)) else 0.7
+
+    seg <- .getDiploidSegments(res$results[[id]]$seg)
+    xlim <- quantile(r$log.ratio[is.finite(r$log.ratio)], probs = c(0.001, 1 - 0.001),
+        na.rm = TRUE)
+    peaks <- .calcIdealPeaks(seg, purity, ploidy)
+
+    # C m M labels at the expected positions
+    cnLabels <- function(rr) {
+        lab <- paste0(rr$ML.C, "m", rr$ML.M)
+        keep <- !duplicated(lab) & as.character(rr$ML.C) %in% names(peaks)
+        if (!any(keep)) return(NULL)
+        data.frame(x = peaks[as.character(rr$ML.C[keep])], y = rr$ML.AR[keep],
+            label = lab[keep])
+    }
+    pointScales <- list(
+        scale_colour_manual(name = "PureCN call", values = call.cols, drop = FALSE,
+            limits = levels(r$call), guide = guide_legend(order = 1)),
+        scale_shape_manual(name = "Prior", values = shapes, drop = FALSE,
+            limits = levels(r$prior), guide = guide_legend(order = 2)))
+    th <- .theme_purecn(grid = "xy") + theme(legend.position = "none")
+    labelLayer <- function(lab) if (is.null(lab)) NULL else
+        geom_label(data = lab, aes(x = .data$x, y = .data$y, label = .data$label),
+            size = 2.6, linewidth = 0, label.padding = unit(0.12, "lines"),
+            fill = grDevices::adjustcolor("white", 0.85), colour = cols[["text"]])
+
+    # likely contamination: on top, opaque and larger, so that they are not hidden
+    contLayer <- function(d) {
+        d <- d[d$call == "contamination", ]
+        if (!nrow(d)) return(NULL)
+        geom_point(data = d, aes(colour = .data$call, shape = .data$prior),
+            size = 1.8, stroke = 0)
+    }
+    germ <- r[r$call != "somatic", ]
+    p1 <- ggplot(germ, aes(x = .data$log.ratio, y = .data$AR))
+    if (show.segment.means %in% c("both", "SNV")) {
+        p1 <- p1 + geom_point(data = germ[germ$call != "contamination", ],
+            aes(colour = .data$call, shape = .data$prior),
+            size = 1, stroke = 0, alpha = alpha.pts) + contLayer(germ)
+    }
+    if (show.segment.means %in% c("both", "segments")) {
+        idx.nna <- !is.na(germ$ML.M)
+        key <- paste(germ$ML.M, germ$seg.id)[idx.nna]
+        sm <- data.frame(x = tapply(germ$log.ratio[idx.nna], key, mean),
+            y = tapply(germ$AR[idx.nna], key, mean),
+            n = as.vector(table(key)[unique(sort(key))]))
+        p1 <- p1 + geom_point(data = sm, aes(x = .data$x, y = .data$y, size = .data$n),
+            colour = cols[["fit"]], alpha = if (show.segment.means == "both") 0.35 else 0.7,
+            inherit.aes = FALSE) +
+            ggplot2::scale_size_area(max_size = 6, guide = "none")
+    }
+    p1 <- p1 + labelLayer(cnLabels(germ[!is.na(germ$ML.M), ])) + pointScales +
+        coord_cartesian(xlim = xlim, ylim = c(0, 1)) +
+        labs(x = "Copy number log2 ratio", y = "Allelic fraction",
+             subtitle = "Germline variants; labels: copy number (C) and multiplicity (m)") + th
+
+    p2 <- ggplot(r, aes(x = .data$AR, y = .data$depth)) +
+        geom_point(data = r[r$call != "contamination", ],
+            aes(colour = .data$call, shape = .data$prior), size = 1,
+            stroke = 0, alpha = alpha.pts) + contLayer(r) +
+        scale_y_continuous(trans = "log2") + pointScales +
+        labs(x = "Allelic fraction", y = "Coverage (log2 scale)",
+             subtitle = "All variants") + th
+
+    plots <- list(p1, p2)
+    som <- r[r$call == "somatic", ]
+    if (nrow(som)) {
+        cont <- res$results[[id]]$SNV.posterior$posterior.contamination
+        p3 <- ggplot(som, aes(x = .data$log.ratio, y = .data$AR)) +
+            geom_point(aes(colour = .data$call, shape = .data$prior), size = 1.4,
+                stroke = 0, alpha = 0.8)
+        if (!is.null(cont) && cont > min(som$AR)) {
+            p3 <- p3 + geom_hline(yintercept = cont, colour = cols[["text2"]],
+                linetype = "22", linewidth = 0.4) +
+                ggplot2::annotate("text", x = xlim[1], y = cont, vjust = -0.5,
+                    hjust = 0, label = "estimated contamination", size = 2.6,
+                    colour = cols[["text2"]])
+        }
+        p3 <- p3 + labelLayer(cnLabels(som)) + pointScales +
+            coord_cartesian(xlim = xlim, ylim = c(0, 1)) +
+            labs(x = "Copy number log2 ratio", y = "Allelic fraction",
+                 subtitle = "Somatic variants") + th
+        plots <- c(plots, list(p3))
+
+        som.prior <- r[r$prior %in% c("novel", "COSMIC", "somatic in VCF") &
+            r$call != "contamination", ]
+        if (nrow(som.prior)) {
+            cellFractions <- seq(0.01, 1, 0.01)
+            power <- sapply(cellFractions, function(pw)
+                calculatePowerDetectSomatic(mean(r$depth, na.rm = TRUE),
+                    purity = purity, ploidy = ploidy, cell.fraction = pw,
+                    error = 10^(-mbqs / 10), verbose = FALSE)$power)
+            if (max(power) > 0.8) {
+                minFraction <- cellFractions[which(power > 0.8)[1]]
+                powerLabel <- paste("power 0.8 at BQ", mbqs)
+            } else {
+                minFraction <- 1
+                powerLabel <- paste("power", round(max(power), digits = 2), "at BQ", mbqs)
+            }
+            p4 <- ggplot(som.prior, aes(x = .data$CELLFRACTION)) +
+                geom_histogram(binwidth = 0.05, boundary = 0, fill = cols[["somatic"]],
+                    colour = "white", linewidth = 0.3) +
+                geom_vline(xintercept = minFraction, colour = cols[["text2"]],
+                    linetype = "22", linewidth = 0.4) +
+                ggplot2::annotate("text", x = minFraction, y = Inf, vjust = 1.5,
+                    hjust = 1.05, label = powerLabel, size = 2.6, colour = cols[["text2"]]) +
+                scale_y_continuous(expand = expansion(mult = c(0, 0.08))) +
+                coord_cartesian(xlim = c(0, 1)) +
+                labs(x = "Cellular fraction", y = "Somatic variants",
+                     subtitle = "Cellular fraction of somatic variants") +
+                .theme_purecn(grid = "y")
+            plots <- c(plots, list(p4))
+        }
+    }
+    legend <- .sharedLegend(ggplot(r, aes(x = .data$AR, y = .data$depth)) +
+        geom_point(aes(colour = .data$call, shape = .data$prior), size = 2) +
+        pointScales + .theme_purecn() +
+        theme(legend.box = "horizontal"))
+    title <- grid::textGrob(.plotTitle(res, id, purity, ploidy), x = 0.01, hjust = 0,
+        gp = grid::gpar(fontface = "bold", fontsize = 11))
+    body <- arrangeGrob(grobs = lapply(plots, ggplotGrob),
+        ncol = 2)
+    arrangeGrob(title, legend, body, ncol = 1,
+        heights = grid::unit.c(grid::unit(1.6, "lines"), grid::unit(2.4, "lines"),
+            grid::unit(1, "null")))
+}

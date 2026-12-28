@@ -426,13 +426,31 @@ min.coverage, max.missing) {
     normalDB
 }
 
+#' @importFrom ggplot2 ggplot aes geom_point geom_smooth facet_wrap labs
+#'             scale_x_log10 coord_cartesian scale_colour_manual
 .plotIntervalWeights <- function(lrs.sd, width, on.target) {
-    par(mfrow = c(1, 2))
-    plot(width[on.target], lrs.sd[on.target], ylim = c(0,2),
-        xlab = "Interval Width", ylab = "log2 ratio sd.", main = "On-Target")
-    if (sum(!on.target)) {
-        plot(width[!on.target], lrs.sd[!on.target], col = "red", 
-             ylim = c(0, 2), xlab = "Interval Width", ylab = "log2 ratio sd.",
-             main = "Off-Target")
-    }
+    d <- data.frame(width = width, sd = lrs.sd,
+        kind = factor(ifelse(on.target, "on-target", "off-target"),
+            levels = c("on-target", "off-target")))
+    d <- d[is.finite(d$sd) & d$width > 0, ]
+    d$kind <- droplevels(d$kind)
+    cols <- c(`on-target` = .purecn.colors[["germline"]],
+        `off-target` = .purecn.colors[["somatic"]])
+    p <- ggplot(d, aes(x = .data$width, y = pmin(.data$sd, 2))) +
+        geom_point(aes(colour = .data$kind), size = 0.6, stroke = 0,
+            alpha = min(0.5, max(0.05, 3000 / nrow(d)))) +
+        geom_smooth(method = "loess", formula = y ~ x, se = FALSE,
+            colour = .purecn.colors[["fit"]], linewidth = 0.8,
+            data = d[sample(nrow(d), min(nrow(d), 20000)), ]) +
+        facet_wrap(~kind, nrow = 1, scales = "free_x") +
+        scale_x_log10() +
+        scale_colour_manual(values = cols, guide = "none") +
+        coord_cartesian(ylim = c(0, min(2, max(0.1,
+            1.1 * quantile(d$sd, 0.999, na.rm = TRUE))))) +
+        labs(x = "Interval width (bp, log scale)",
+             y = "Log2 ratio standard deviation",
+             title = "Interval noise in the pool of normals",
+             subtitle = "Noisy intervals get lower weights in segmentation; orange: loess trend") +
+        .theme_purecn(grid = "y")
+    .printPlot(p)
 }
