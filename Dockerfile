@@ -33,7 +33,9 @@ RUN apt update \
 
 # install GenomicsDB
 ENV GENOMICSDB_PATH=/opt/GenomicsDB
-ENV GENOMICSDB_BRANCH=main
+# develop commit (2026-10-28): reads vidmap.json/callset.json numbers stored as strings,
+# as written by GATK >= 4.6 (GenomicsDB 1.5.5); GenomicsDB main/1.5.5 C++ cannot (#363, #372)
+ENV GENOMICSDB_COMMIT=924a23e0b27f0642a7a121b532034bb0e66812e3
 RUN mkdir $GENOMICSDB_PATH
 ENV INSTALL_PREFIX=$GENOMICSDB_PATH
 ENV PREREQS_ENV=$GENOMICSDB_PATH/genomicsdb_prereqs.sh
@@ -43,8 +45,10 @@ ENV PREREQS_ENV=$GENOMICSDB_PATH/genomicsdb_prereqs.sh
 
 WORKDIR /tmp
 
-RUN git clone --recursive --branch $GENOMICSDB_BRANCH https://github.com/GenomicsDB/GenomicsDB.git && \
-    cd GenomicsDB/scripts/prereqs && \
+RUN git clone https://github.com/GenomicsDB/GenomicsDB.git && \
+    cd GenomicsDB && git checkout $GENOMICSDB_COMMIT && \
+    git submodule update --init --recursive && \
+    cd scripts/prereqs && \
     ./install_prereqs.sh && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
@@ -59,7 +63,7 @@ RUN chmod +x $PREREQS_ENV && \
     $PREREQS_ENV && \
     sed -i '1i #include <stdint.h>' GenomicsDB/dependencies/TileDB/core/include/misc/tiledb_openssl_shim.h && \
     export CMAKE_POLICY_VERSION_MINIMUM=3.5 CXXFLAGS="-include cstdint" && \
-    cmake -DCMAKE_INSTALL_PREFIX=$GENOMICSDB_PATH -DCMAKE_BUILD_TYPE=Release ./GenomicsDB && \
+    cmake -DCMAKE_INSTALL_PREFIX=$GENOMICSDB_PATH -DCMAKE_BUILD_TYPE=Release -DDISABLE_TESTING=1 ./GenomicsDB && \
     make -j4 && make install && \
     rm -rf /tmp/GenomicsDB
   
