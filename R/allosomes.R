@@ -21,23 +21,21 @@
     (R * D * N.ref / 2 - N * (1 - purity)) / purity
 }
 
-# Pseudoautosomal regions. Coordinates from the GRC, as listed by Ensembl and
-# UCSC.
-.getPARs <- function(genome, style = NULL) {
-    if (is.null(genome)) return(NULL)
-    pars <- list(
-        hg19 = GRanges(c("chrX", "chrX", "chrY", "chrY"),
-            IRanges(start = c(60001, 154931044, 10001, 59034050),
-                    end = c(2699520, 155260560, 2649520, 59363566))),
-        hg38 = GRanges(c("chrX", "chrX", "chrY", "chrY"),
-            IRanges(start = c(10001, 155701383, 10001, 56887903),
-                    end = c(2781479, 156030895, 2781479, 57217415)))
-    )
-    genome <- switch(genome, GRCh37 = "hg19", GRCh38 = "hg38", genome)
-    if (!genome %in% names(pars)) return(NULL)
-    gr <- pars[[genome]]
-    if (!is.null(style)) seqlevelsStyle(gr) <- style[1]
-    gr
+# Pseudoautosomal regions: the provided pars, otherwise the pre-stored
+# positions in data(pars), as for centromeres (.getCentromerePositions)
+.getPARPositions <- function(pars, genome, style = NULL) {
+    if (is.null(pars)) {
+        if (is.null(genome)) return(NULL)
+        data(pars, envir = environment())
+        genome <- switch(genome, GRCh37 = "hg19", GRCh38 = "hg38", genome)
+        if (genome %in% names(pars)) {
+            pars <- pars[[genome]]
+            if (!is.null(style)) seqlevelsStyle(pars) <- style[1]
+        } else {
+            pars <- NULL
+        }
+    }
+    pars
 }
 
 # Sex of the coverage normalization reference. With a matched normal, this
@@ -68,7 +66,7 @@
 # split at the boundaries of the pseudoautosomal regions, because their
 # normal copy number N differs.
 .separateAllosomeSegments <- function(seg, sex, sex.reference, tumor,
-    log.ratio, genome, chr.hash) {
+    log.ratio, pars, chr.hash) {
     ret <- list(seg = seg, allosome = NULL)
     if (!identical(sex, "M") || is.na(sex.reference)) return(ret)
     sex.chr <- .getSexChr(seqlevels(tumor))
@@ -78,16 +76,14 @@
     ret$seg <- seg[!idx, ]
     rownames(ret$seg) <- NULL
 
-    pars <- .getPARs(genome, .getSeqlevelsStyle(tumor))
     if (is.null(pars)) {
-        flog.warn("No pseudoautosomal region coordinates for genome %s. %s",
-            if (is.null(genome)) "NULL" else genome,
+        flog.warn("No pseudoautosomal regions (pars) provided or pre-stored for this genome. %s",
             "Treating all allosome intervals as haploid.")
     }
     x <- tumor
     x$log.ratio <- log.ratio
     x <- x[as.character(seqnames(x)) %in% sex.chr & is.finite(log.ratio)]
-    x$is.par <- if (is.null(pars)) FALSE else overlapsAny(x, pars)
+    x$is.par <- if (!length(pars)) FALSE else overlapsAny(x, pars)
 
     seg.allo <- seg[idx, ]
     seg.gr <- GRanges(chrom[idx], IRanges(start = round(seg.allo$loc.start),
@@ -128,6 +124,18 @@
     ret
 }
 
+# Integer copy numbers of allosome segments. As for the other chromosomes in
+# runAbsoluteCN, copy numbers more than 1.5 above the largest tested copy
+# number are not capped: high-level amplifications keep their non-integer
+# optimal copy number and are flagged as sub-clonal.
+.roundAllosomeCopyNumber <- function(C.raw, test.num.copy) {
+    max.C <- max(test.num.copy)
+    high <- !is.na(C.raw) & C.raw > max.C + 1.5
+    C <- pmin(pmax(round(C.raw), 0), max.C)
+    C[high] <- C.raw[high]
+    list(C = C, subclonal = high)
+}
+
 # Adds the allosome segments to all solutions, after purity and ploidy were
 # fitted, ranked and flagged. Per-segment data are extended accordingly; the
 # allosome segments are appended at the end, so segment ids of the diploid
@@ -141,7 +149,8 @@
         offset <- mean(r$log.ratio.offset)
         C.raw <- .calcAllosomeCopyNumber(seg.allosome$seg.mean, r$purity,
             r$ploidy, seg.allosome$N, seg.allosome$N.ref, offset)
-        C <- pmin(pmax(round(C.raw), 0), max(test.num.copy))
+        Ci <- .roundAllosomeCopyNumber(C.raw, test.num.copy)
+        C <- Ci$C
         n.diploid <- nrow(r$seg)
 
         sa <- seg.allosome[, setdiff(colnames(seg.allosome), "N.ref")]
@@ -154,7 +163,7 @@
 
         r$ML.C <- c(r$ML.C, C)
         r$opt.C <- c(r$opt.C, C.raw)
-        r$ML.Subclonal <- c(r$ML.Subclonal, rep(FALSE, n))
+        r$ML.Subclonal <- c(r$ML.Subclonal, Ci$subclonal)
         r$log.ratio.offset <- c(r$log.ratio.offset, rep(offset, n))
         if (!is.null(r$C.likelihood)) {
             r$C.likelihood <- rbind(r$C.likelihood,
@@ -164,7 +173,7 @@
             cp <- r$C.posterior[rep(NA_integer_, n), , drop = FALSE]
             cp$ML.C <- C
             cp$Opt.C <- C.raw
-            cp$ML.Subclonal <- FALSE
+            cp$ML.Subclonal <- Ci$subclonal
             r$C.posterior <- rbind(r$C.posterior, cp)
             rownames(r$C.posterior) <- NULL
         }

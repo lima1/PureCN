@@ -9,11 +9,24 @@ test_that("Allosome copy number formula inverts the expected ratio", {
     }
 })
 
+test_that("High-level allosome amplifications are not capped", {
+    x <- PureCN:::.roundAllosomeCopyNumber(c(-0.3, 1.2, 7.4, 8.4, 8.6, 11.7, NA), 0:7)
+    expect_equal(x$C, c(0, 1, 7, 7, 8.6, 11.7, NA))
+    expect_equal(x$subclonal, c(FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE))
+})
+
 test_that("Pseudoautosomal regions are available for hg19 and hg38", {
-    expect_equal(start(PureCN:::.getPARs("hg19"))[1], 60001)
-    expect_equal(start(PureCN:::.getPARs("GRCh38"))[2], 155701383)
-    expect_null(PureCN:::.getPARs("mm10"))
-    expect_null(PureCN:::.getPARs(NULL))
+    data(pars)
+    expect_equal(names(pars), c("hg19", "hg38"))
+    expect_equal(start(PureCN:::.getPARPositions(NULL, "hg19"))[1], 60001)
+    expect_equal(start(PureCN:::.getPARPositions(NULL, "GRCh38"))[2], 155701383)
+    expect_equal(as.character(seqnames(PureCN:::.getPARPositions(NULL, "hg19",
+        "NCBI"))), c("X", "X", "Y", "Y"))
+    expect_null(PureCN:::.getPARPositions(NULL, "mm10"))
+    expect_null(PureCN:::.getPARPositions(NULL, NULL))
+    # provided positions take precedence, as for centromeres
+    my.pars <- GRanges("chrX", IRanges(1, 1000))
+    expect_identical(PureCN:::.getPARPositions(my.pars, "hg19"), my.pars)
 })
 
 # Example data with synthetic chrX and chrY intervals of a male sample
@@ -28,6 +41,7 @@ test_that("Pseudoautosomal regions are available for hg19 and hg38", {
                   mk("chrX", 20e6, 40, "XGENE1"),
                   mk("chrX", 50e6, 20, "XGENE0"),
                   mk("chrX", 100e6, 20, "XGENE3"),
+                  mk("chrX", 130e6, 20, "XGENE12"),
                   mk("chrY", 15e6, 25, "YGENE1"))
     allo$target <- sprintf("%s:%i-%i", allo$chr, allo$start,
         allo$start + allo$width - 1)
@@ -54,7 +68,8 @@ test_that("Pseudoautosomal regions are available for hg19 and hg38", {
 test_that("Copy number of allosomes in male samples is calculated", {
     data(purecn.example.output)
     ex <- .createMaleExample()
-    target.C <- c(PARGENE = 2, XGENE1 = 1, XGENE0 = 0, XGENE3 = 3, YGENE1 = 1)
+    target.C <- c(PARGENE = 2, XGENE1 = 1, XGENE0 = 0, XGENE3 = 3,
+        XGENE12 = 12, YGENE1 = 1)
     allo <- ex$allo
     allo$C <- target.C[allo$gene]
 
@@ -62,14 +77,15 @@ test_that("Copy number of allosomes in male samples is calculated", {
     log.ratio <- calculateLogRatio(readCoverageFile(ex$files$normal), tumor)
     idx <- match(allo$target, as.character(tumor))
     .run <- function(log.ratio, normal = ex$files$normal,
-        tumor = ex$files$tumor) {
+        tumor = ex$files$tumor, ...) {
         set.seed(123)
         runAbsoluteCN(normal.coverage.file = normal,
             tumor.coverage.file = tumor, log.ratio = log.ratio,
             interval.file = ex$files$intervals,
             candidates = purecn.example.output$candidates, genome = "hg19",
             test.purity = seq(0.4, 0.7, by = 0.05), min.ploidy = 1.5,
-            max.ploidy = 2.4, max.candidate.solutions = 1, plot.cnv = FALSE)
+            max.ploidy = 2.4, max.candidate.solutions = 1, plot.cnv = FALSE,
+            ...)
     }
     # reference: the same data without any allosome intervals
     ext <- function(f) system.file("extdata", f, package = "PureCN")
@@ -99,33 +115,48 @@ test_that("Copy number of allosomes in male samples is calculated", {
 
     # allosome segments are appended, all per-segment data are aligned
     n0 <- nrow(s0$seg)
-    expect_equal(nrow(s2$seg), n0 + 5)
-    expect_equal(s2$seg$N, c(rep(2, n0), 2, 1, 1, 1, 1))
+    expect_equal(nrow(s2$seg), n0 + 6)
+    expect_equal(s2$seg$N, c(rep(2, n0), 2, 1, 1, 1, 1, 1))
     expect_equal(s2$seg$C[seq_len(n0)], s0$seg$C)
     expect_equal(length(s2$ML.C), nrow(s2$seg))
     expect_equal(nrow(s2$C.posterior), nrow(s2$seg))
     expect_equal(nrow(s2$C.likelihood), nrow(s2$seg))
     expect_equal(length(s2$log.ratio.offset), nrow(s2$seg))
-    expect_equal(s2$gene.calls[names(target.C), "C"], as.vector(target.C))
+    int.C <- setdiff(names(target.C), "XGENE12")
+    expect_equal(s2$gene.calls[int.C, "C"], as.vector(target.C[int.C]))
+    # high-level amplification: not capped at max(test.num.copy) = 7
+    expect_equal(s2$gene.calls["XGENE12", "C"], 12, tolerance = 0.05)
+    expect_equal(s2$ML.Subclonal[n0 + seq_len(6)],
+        c(FALSE, FALSE, FALSE, FALSE, TRUE, FALSE))
     expect_true(all(s2$gene.calls[names(target.C), "seg.id"] > n0))
     expect_equal(s2$gene.calls[rownames(s0$gene.calls), "C"], s0$gene.calls$C)
     calls <- callAlterations(ret2, all.genes = TRUE)
     expect_equal(calls["XGENE0", "type"], "DELETION")
+    expect_equal(calls["XGENE12", "type"], "AMPLIFICATION")
     expect_true(all(c("chrX", "chrY") %in%
         as.character(seqnames(ret2$input$log.ratio))))
     expect_null(ret2$input$allosome)
+    data(pars)
+    expect_identical(ranges(ret2$input$pars), ranges(pars$hg19))
+
+    # provided pseudoautosomal regions are used; none makes PARGENE haploid
+    ret3 <- .run(log.ratio, pars = GRanges())
+    expect_equal(length(ret3$input$pars), 0)
+    s3 <- ret3$results[[1]]
+    expect_equal(s3$purity, s2$purity)
+    expect_equal(s3$seg$N[n0 + 1], 1)
 
     # downstream functions handle the allosome segments
     expect_silent(plotAbs(ret2, 1, type = "hist"))
 
     # with a female reference, chrY is skipped
     seg <- PureCN:::.separateAllosomeSegments(s2$seg[, 1:6], "M", "F",
-        tumor, log.ratio, "hg19", ret2$input$chr.hash)
+        tumor, log.ratio, ret2$input$pars, ret2$input$chr.hash)
     expect_true(all(seg$allosome$N.ref == 2))
     expect_false(any(seg$allosome$chrom == 24))
     # nothing to do for female samples or unknown reference
     expect_null(PureCN:::.separateAllosomeSegments(s2$seg[, 1:6], "F", NA,
-        tumor, log.ratio, "hg19", ret2$input$chr.hash)$allosome)
+        tumor, log.ratio, ret2$input$pars, ret2$input$chr.hash)$allosome)
     expect_null(PureCN:::.separateAllosomeSegments(s2$seg[, 1:6], "M", NA,
-        tumor, log.ratio, "hg19", ret2$input$chr.hash)$allosome)
+        tumor, log.ratio, ret2$input$pars, ret2$input$chr.hash)$allosome)
 })

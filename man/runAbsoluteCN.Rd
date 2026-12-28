@@ -14,6 +14,7 @@ runAbsoluteCN(
   normalDB = NULL,
   genome,
   centromeres = NULL,
+  pars = NULL,
   sex = c("?", "F", "M", "diploid"),
   fun.filterVcf = filterVcfMuTect,
   args.filterVcf = list(),
@@ -113,6 +114,10 @@ targets with low coverage in the pool of normal samples.}
 \item{centromeres}{A \code{GRanges} object with centromere positions.
 If \code{NULL}, use pre-stored positions for genome versions
 hg18, hg19 and hg38.}
+
+\item{pars}{A \code{GRanges} object with the pseudoautosomal regions of
+chrX and chrY, which are treated as diploid in male samples. If
+\code{NULL}, use pre-stored positions for genome versions hg19 and hg38.}
 
 \item{sex}{Sex of sample. If \code{?}, detect using
 \code{\link{getSexFromCoverage}} function and default parameters.  Default

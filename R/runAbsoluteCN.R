@@ -41,6 +41,9 @@
 #' @param centromeres A \code{GRanges} object with centromere positions.
 #' If \code{NULL}, use pre-stored positions for genome versions
 #' hg18, hg19 and hg38.
+#' @param pars A \code{GRanges} object with the pseudoautosomal regions of
+#' chrX and chrY, which are treated as diploid in male samples. If
+#' \code{NULL}, use pre-stored positions for genome versions hg19 and hg38.
 #' @param sex Sex of sample. If \code{?}, detect using
 #' \code{\link{getSexFromCoverage}} function and default parameters.  Default
 #' parameters might not work well with every assay and might need to be tuned.
@@ -287,7 +290,7 @@
 runAbsoluteCN <- function(normal.coverage.file = NULL,
     tumor.coverage.file = NULL, log.ratio = NULL, seg.file = NULL,
     seg.file.sdev = 0.4, vcf.file = NULL, normalDB = NULL, genome,
-    centromeres = NULL, sex = c("?", "F", "M", "diploid"),
+    centromeres = NULL, pars = NULL, sex = c("?", "F", "M", "diploid"),
     fun.filterVcf = filterVcfMuTect, args.filterVcf = list(),
     fun.setPriorVcf = setPriorVcf, args.setPriorVcf = list(),
     fun.setMappingBiasVcf = setMappingBiasVcf, args.setMappingBiasVcf = list(),
@@ -430,6 +433,10 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
 
     if (is.null(centromeres) && !missing(genome)) {
         centromeres <- .getCentromerePositions(centromeres, genome,
+            if (is.null(tumor)) NULL else .getSeqlevelsStyle(tumor))
+    }
+    if (is.null(pars) && !missing(genome)) {
+        pars <- .getPARPositions(pars, genome,
             if (is.null(tumor)) NULL else .getSeqlevelsStyle(tumor))
     }
 
@@ -612,7 +619,7 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
 
     # set aside male allosome segments, they are added back after the fit
     seg <- .separateAllosomeSegments(seg, sex, sex.reference, tumor, log.ratio,
-        genome = if (missing(genome)) NULL else genome, chr.hash = chr.hash)
+        pars = pars, chr.hash = chr.hash)
     seg.allosome <- seg$allosome
     seg <- seg$seg
 
@@ -1174,7 +1181,7 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
             log.ratio = GRanges(normal[, 1], on.target = normal$on.target, log.ratio = log.ratio),
             log.ratio.sdev = sd.seg, mapd = mapd, vcf = vcf, sampleid = sampleid,
             test.num.copy = test.num.copy,
-            sex = sex, sex.vcf = sex.vcf, sex.reference = sex.reference, chr.hash = chr.hash, centromeres = centromeres,
+            sex = sex, sex.vcf = sex.vcf, sex.reference = sex.reference, chr.hash = chr.hash, centromeres = centromeres, pars = pars,
             mapping.bias.rho = if (is.null(rho) || all(is.na(rho))) NULL else mean(rho, na.rm = TRUE),
             vcf.field.prefix = vcf.field.prefix,
             interval.file = interval.file,

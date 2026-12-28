@@ -8,7 +8,12 @@ NEW FEATURES
       still estimated from diploid chromosomes only. Sex chromosome segments
       are then added to the results, with absolute copy numbers calculated
       from the fitted purity and ploidy, and are included in gene-level
-      calls. Pseudoautosomal regions are treated as diploid (hg19 and hg38).
+      calls. Pseudoautosomal regions are treated as diploid. Their positions
+      are a new runAbsoluteCN argument pars, defaulting to the pre-stored
+      hg19 and hg38 positions in data(pars), as for centromeres.
+      High-level amplifications above the largest tested copy number
+      (for example AR) are reported with their non-integer copy number,
+      as on the other chromosomes, not capped.
     o The undocumented res$input$allosome was removed; sex chromosome
       log-ratios are now in res$input$log.ratio.
 
