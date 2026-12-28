@@ -78,7 +78,7 @@ RUN Rscript -e 'remotes::install_url("https://github.com/nalinigans/GenomicsDB-R
 
 # install PureCN from the GitHub release branch (a branch, tag or commit of lima1/PureCN)
 # to get release bug fixes before Bioconductor builds them
-ARG PURECN_REF=backport-3.24-399-394
+ARG PURECN_REF=RELEASE_3_24
 RUN Rscript -e 'remotes::install_url(paste0("https://github.com/lima1/PureCN/archive/", Sys.getenv("PURECN_REF"), ".tar.gz"), \
         dependencies = TRUE, repos = BiocManager::repositories(), upgrade = "never")'
 #RUN Rscript -e 'BiocManager::install("PureCN", dependencies = TRUE)'
