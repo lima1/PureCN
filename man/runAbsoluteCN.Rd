@@ -126,8 +126,8 @@ If set to diploid, then PureCN will assume all chromosomes are diploid and
 will not try to detect sex. In male samples, sex chromosomes are segmented
 with all other chromosomes, but not used for purity and ploidy estimation;
 their copy numbers are calculated from the log-ratios after fitting purity
-and ploidy, with the pseudoautosomal regions treated as diploid (requires
-\code{genome} hg19 or hg38).}
+and ploidy, with the pseudoautosomal regions treated as diploid (see
+\code{pars}).}
 
 \item{fun.filterVcf}{Function for filtering variants. Expected output is a
 list with elements \code{vcf} (\code{CollapsedVCF}), flag
