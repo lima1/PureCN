@@ -151,21 +151,23 @@ calculateMappingBiasGatk4 <- function(workspace, reference.genome,
         .stopUserError("Install the genomicsdb and jsonlite R packages for GenomicsDB import.")
     }
     workspace <- normalizePath(workspace, mustWork = TRUE)
-    
+    mapping.files <- .getGenomicsDBMappingFiles(workspace)
+    on.exit(unlink(mapping.files[dirname(mapping.files) != workspace]), add = TRUE)
+
     if (!is.null(formals(genomicsdb::connect)$reference_genome)) {
         db <- genomicsdb::connect(workspace = workspace,
-            vid_mapping_file = file.path(workspace, "vidmap.json"),
-            callset_mapping_file = file.path(workspace, "callset.json"),
+            vid_mapping_file = mapping.files[["vidmap"]],
+            callset_mapping_file = mapping.files[["callset"]],
             reference_genome = reference.genome,
             attributes = c("DP", "AD", AF.info.field))
     } else {
         db <- genomicsdb::connect(workspace = workspace,
-            vid_mapping_file = file.path(workspace, "vidmap.json"),
-            callset_mapping_file = file.path(workspace, "callset.json"),
+            vid_mapping_file = mapping.files[["vidmap"]],
+            callset_mapping_file = mapping.files[["callset"]],
             attributes = c("DP", "AD", AF.info.field))
-    }    
-    jcallset <- jsonlite::read_json(file.path(workspace, "callset.json"))
-    jvidmap <- jsonlite::read_json(file.path(workspace, "vidmap.json"))
+    }
+    jcallset <- jsonlite::read_json(mapping.files[["callset"]])
+    jvidmap <- jsonlite::read_json(mapping.files[["vidmap"]])
     
     # get all available arrays
     arrays <- sapply(dir(workspace, full.names = TRUE), file.path, "genomicsdb_meta_dir")
@@ -174,7 +176,7 @@ calculateMappingBiasGatk4 <- function(workspace, reference.genome,
     contigs <- sapply(arrays, function(ary) strsplit(ary, "\\$")[[1]][1])
     contigs <- jvidmap$contigs[match(contigs, sapply(jvidmap$contigs, function(x) x$name))]
     idx <- order(rankSeqlevels(sapply(contigs, function(x) x$name)))
-    row_ranges <- list(range(sapply(jcallset$callsets, function(x) x$row_idx)))
+    row_ranges <- list(range(sapply(jcallset$callsets, function(x) as.numeric(x$row_idx))))
     flog.info("Found %i contigs and %i columns.",
         length(contigs), row_ranges[[1]][2] - row_ranges[[1]][1] + 1)
 
@@ -489,4 +491,25 @@ findHighQualitySNPs <- function(mapping.bias.file, max.bias = 0.2, min.pon = 2,
     vcf <- readVcf(vcf.file, genome = genome, ScanVcfParam(which = reduce(biasRenamedSL)))
     ov <- findOverlaps(biasRenamedSL, vcf, type = "equal")
     return(vcf[subjectHits(ov)]) 
+}
+
+# GATK 4.6 and later (GenomicsDB 1.5.5) write the contig offsets and lengths
+# in vidmap.json and the callset indices in callset.json as JSON strings
+# (e.g. "row_idx": "10"), which GenomicsDB C++ libraries without
+# GenomicsDB/GenomicsDB#363 and #372 refuse to read.
+# Returns the paths of the mapping files to use, writing copies with numbers
+# to tempdir() when needed.
+.getGenomicsDBMappingFiles <- function(workspace) {
+    files <- c(vidmap = file.path(workspace, "vidmap.json"),
+               callset = file.path(workspace, "callset.json"))
+    keys <- "tiledb_column_offset|length|row_idx|idx_in_file"
+    pattern <- paste0("\"(", keys, ")\"(\\s*):(\\s*)\"([0-9]+)\"")
+    for (i in seq_along(files)) {
+        json <- readLines(files[i], warn = FALSE)
+        if (!any(grepl(pattern, json))) next
+        json <- gsub(pattern, "\"\\1\"\\2:\\3\\4", json)
+        files[i] <- tempfile(pattern = paste0(names(files)[i], "_"), fileext = ".json")
+        writeLines(json, files[i])
+    }
+    files
 }

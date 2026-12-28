@@ -64,6 +64,46 @@ test_that("GenomicsDB import works", {
 
 })
 
+test_that("GenomicsDB workspaces with numbers stored as strings work", {
+    skip_if_not(requireNamespace("jsonlite"), "jsonlite required")
+    # GATK 4.7.0.0 GenomicsDBImport of 12 synthetic normals; 20 SNPs in all 12
+    resources_file <- system.file("extdata", "gatk4_47_test_pon_db.tgz",
+        package = "PureCN")
+    tmp_dir <- tempfile()
+    untar(resources_file, exdir = tmp_dir)
+    workspace <- file.path(tmp_dir, "gatk4_47_test_pon_db")
+    expect_true(any(grepl("\"row_idx\": \"10\"",
+        readLines(file.path(workspace, "callset.json")))))
+
+    files <- PureCN:::.getGenomicsDBMappingFiles(workspace)
+    expect_false(any(dirname(files) == workspace))
+    callset <- jsonlite::read_json(files[["callset"]])
+    expect_identical(vapply(callset$callsets, function(x) x$row_idx, integer(1)), 0:11)
+    vidmap <- jsonlite::read_json(files[["vidmap"]])
+    expect_equal(vidmap$contigs[[2]]$tiledb_column_offset, 249250621)
+    expect_equal(vidmap$contigs[[2]]$length, 243199373)
+    # field descriptors must stay untouched
+    expect_identical(jsonlite::read_json(file.path(workspace, "vidmap.json"))$fields,
+        vidmap$fields)
+    unlink(files)
+
+    # older workspaces are used as is
+    old_dir <- tempfile()
+    untar(system.file("extdata", "gatk4_m2_test_pon_db.tgz", package = "PureCN"),
+        exdir = old_dir)
+    old_workspace <- file.path(old_dir, "gatk4_m2_test_pon_db")
+    expect_identical(unname(dirname(PureCN:::.getGenomicsDBMappingFiles(old_workspace))),
+        rep(old_workspace, 2))
+    unlink(old_dir, recursive = TRUE)
+
+    skip_if_not(requireNamespace("genomicsdb"), "genomicsdb required")
+    bias <- calculateMappingBiasGatk4(workspace, "hg19")
+    expect_equal(length(bias), 80)
+    expect_equal(max(bias$pon.count), 12)
+    expect_equal(sum(bias$pon.count == 12), 20)
+    unlink(tmp_dir, recursive = TRUE)
+})
+
 
 test_that("Issue 184_2 is fixed", {
     vcf.184.2 <- readVcf(system.file("extdata", "issue184_2.vcf.gz",
