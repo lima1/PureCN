@@ -70,6 +70,7 @@
 #' @importFrom gridExtra arrangeGrob
 #' @importFrom graphics hist
 #' @importFrom grDevices adjustcolor grey
+#' @importFrom stats setNames
 plotAbs <- function(res, id = 1,
 type = c("hist", "overview", "BAF", "AF", "all"),
 chr = NULL, germline.only = TRUE, show.contour = FALSE, purity = NULL,
