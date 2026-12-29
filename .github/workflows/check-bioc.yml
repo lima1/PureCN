@@ -35,7 +35,7 @@ name: R-CMD-check-bioc
 ## "/nocache" in the commit message.
 env:
   has_testthat: 'false'
-  run_covr: 'false'
+  run_covr: 'true'
   run_pkgdown: 'false'
   has_RUnit: 'false'
   cache-version: 'cache-v1'
@@ -302,6 +302,8 @@ jobs:
 
       - name: Test coverage
         if: github.ref == 'refs/heads/devel' && env.run_covr == 'true' && runner.os == 'Linux'
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
         run: |
           covr::codecov(coverage = covr::package_coverage(type = "all"))
         shell: Rscript {0}
