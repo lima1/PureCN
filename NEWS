@@ -21,8 +21,9 @@ NEW FEATURES
       aqua. plotAbs returns the plot objects invisibly, so they can be
       modified or saved with ggsave. The BAF plot shows B-allele
       frequencies, log2 ratios and integer copy numbers in aligned panels
-      with a common genome axis, centromere markers, sub-clonal segments
-      drawn transparent and copy numbers above the axis labeled. The
+      with a common genome axis, centromere markers and arm labels in
+      the chromosome view, sub-clonal segments drawn transparent and
+      copy numbers above the axis labeled. The
       AF plot uses color for the PureCN call and shape for the prior.
       The plot.cnv plots of runAbsoluteCN and segmentationCBS (replacing
       the DNAcopy plots), and the plots of createNormalDatabase and

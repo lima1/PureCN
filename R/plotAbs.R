@@ -501,8 +501,9 @@ col.snps = "#257de0", col.chr.shading = "#f3f3f3", ...) {
             linewidth = 0, label.padding = unit(0.1, "lines"), fill = "white",
             colour = cols[["total"]], vjust = 0)
     }
-    # centromeres: arm-level events are easy to spot
-    cen <- tryCatch(.getCentromeres(res), error = function(e) NULL)
+    # centromeres and arm labels in the chromosome view: arm-level events
+    # are easy to spot. Omitted in the genome view to keep it clean.
+    cen <- if (single) tryCatch(.getCentromeres(res), error = function(e) NULL)
     if (length(cen)) {
         cen <- data.frame(chr = as.character(seqnames(cen)),
             pos = (start(cen) + end(cen)) / 2)
@@ -512,17 +513,15 @@ col.snps = "#257de0", col.chr.shading = "#f3f3f3", ...) {
     if (length(cen) && nrow(cen)) {
         cen$x <- L$x(cen$chr, cen$pos)
         g <- g + geom_vline(xintercept = cen$x, colour = "#bdbdbd",
-            linewidth = if (single) 0.35 else 0.25, linetype = "12")
-        if (single) {
-            arms <- data.frame(x = c((xr[1] + cen$x) / 2, (cen$x + xr[2]) / 2),
-                label = c("p arm", "q arm"), panel = P(c(1, 1)))
-            # acrocentric chromosomes: no data on the p arm
-            if (sub("^chr", "", chrs) %in% c("13", "14", "15", "21", "22")) {
-                arms <- arms[2, ]
-            }
-            g <- g + geom_text(data = arms, aes(x = .data$x, label = .data$label),
-                y = 1.06, size = 2.6, colour = cols[["text2"]], vjust = 0)
+            linewidth = 0.35, linetype = "12")
+        arms <- data.frame(x = c((xr[1] + cen$x) / 2, (cen$x + xr[2]) / 2),
+            label = c("p arm", "q arm"), panel = P(c(1, 1)))
+        # acrocentric chromosomes: no data on the p arm
+        if (sub("^chr", "", chrs) %in% c("13", "14", "15", "21", "22")) {
+            arms <- arms[2, ]
         }
+        g <- g + geom_text(data = arms, aes(x = .data$x, label = .data$label),
+            y = 1.06, size = 2.6, colour = cols[["text2"]], vjust = 0)
     }
     cov <- tryCatch(paste(round(apply(geno(res$input$vcf)$DP, 2, mean, na.rm = TRUE)),
         collapse = ";"), error = function(e) NULL)
