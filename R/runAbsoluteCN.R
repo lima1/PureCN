@@ -992,9 +992,6 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
             flog.info("Fitting variants with %s model for local optimum %i/%i...",
                 model, sol$candidate.id, nrow(candidate.solutions$candidates))
         }
-        if (sol$fraction.subclonal > max.non.clonal) {
-            .stopRuntimeError(".fitSolution received high subclonal solution.")
-        }
 
         gene.calls <- .getGeneCalls(sol$seg, tumor, log.ratio, fun.focal,
             args.focal, chr.hash)
@@ -1095,6 +1092,13 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
     idxFailed <- vapply(results, function(sol)
                         sol$fraction.subclonal > max.non.clonal, logical(1))
     if (sum(is.na(idxFailed))) .stopRuntimeError("NAs in fraction.subclonal.")
+    if (length(idxFailed) && all(idxFailed)) {
+        # keep all solutions of highly sub-clonal samples instead of failing;
+        # they are flagged as POLYGENOMIC
+        flog.warn("All %i solutions exceed max.non.clonal (%.2f). Consider increasing it.",
+                  length(idxFailed), max.non.clonal)
+        idxFailed[] <- FALSE
+    }
     if (sum(idxFailed)) {
         tmp <- sapply(which(idxFailed), function(i) paste0(results[[i]]$purity, "/", round(results[[i]]$ploidy, digits = 2)))
         flog.info("Skipping %i solutions exceeding max.non.clonal (%.2f): %s (purity/tumor ploidy)",

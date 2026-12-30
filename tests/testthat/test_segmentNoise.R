@@ -149,3 +149,23 @@ test_that("normalDB noise is estimated by cross-validation", {
     expect_null(normalDB$noise)
     unlink(files)
 })
+
+test_that("Solutions are kept when all exceed max.non.clonal", {
+    data(purecn.example.output)
+    normal.coverage.file <- system.file("extdata", "example_normal.txt.gz",
+        package = "PureCN")
+    tumor.coverage.file <- system.file("extdata", "example_tumor.txt.gz",
+        package = "PureCN")
+    vcf.file <- system.file("extdata", "example.vcf.gz", package = "PureCN")
+    expect_message(ret <- runAbsoluteCN(
+        normal.coverage.file = normal.coverage.file,
+        tumor.coverage.file = tumor.coverage.file, vcf.file = vcf.file,
+        candidates = purecn.example.output$candidates, genome = "hg19",
+        max.non.clonal = 0.005, max.candidate.solutions = 2,
+        test.purity = seq(0.3, 0.7, by = 0.05), min.ploidy = 1.5,
+        max.ploidy = 2.4), "exceed max.non.clonal")
+    expect_gt(length(ret$results), 0)
+    expect_true(all(vapply(ret$results, function(x)
+        x$fraction.subclonal > 0.005, logical(1))))
+    expect_match(ret$results[[1]]$flag_comment, "POLYGENOMIC")
+})

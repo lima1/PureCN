@@ -23,6 +23,9 @@ NEW FEATURES
       log-ratios within segments, which captures sample-specific noise,
       for example in FFPE samples. The documentation of max.logr.sdev now
       correctly refers to the interval log-ratio standard deviation.
+    o When all solutions exceed max.non.clonal, they are now kept and
+      flagged as POLYGENOMIC instead of runAbsoluteCN failing with an
+      error.
     o createNormalDatabase estimates the short- and long-range noise of
       segment log-ratios by cross-validation (leave-one-out for up to 10
       normals, 5-fold up to 100, otherwise 2-fold; at least 4 normals).
