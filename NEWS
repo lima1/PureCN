@@ -36,6 +36,7 @@ NEW FEATURES
       data) and faster imputation of mapping bias for SNPs not in
       the mapping.bias.file in setMappingBiasVcf (about 100x). Results
       are identical.
+    o Removed the unused and undocumented BenchmarkTumorOnly.R script.
 
 BUGFIXES
 
