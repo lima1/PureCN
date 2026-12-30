@@ -20,6 +20,11 @@
 #' (NOT average coverage) to call a target low coverage.
 #' @param optimal.off.target.counts Used to suggest an optimal off-target
 #' interval width (BETA).
+#' @param estimate.noise Estimate the short- and long-range noise of segment
+#' log-ratios by cross-validation (leave-one-out for up to 10 normals, 5-fold
+#' up to 100 normals, otherwise 2-fold). Requires at least 4 normals. Used by
+#' \code{\link{runAbsoluteCN}} to model segment log-ratios. Set to
+#' \code{FALSE} to save time with very large databases.
 #' @param plot Diagnostics plot, useful to tune parameters.
 #' @param \dots Arguments passed to the \code{prcomp} function.
 #' @return A normal database that can be used in the
@@ -41,7 +46,7 @@
 createNormalDatabase <- function(normal.coverage.files, sex = NULL,
 coverage.outliers = c(0.25, 4), min.coverage = 0.25,
 max.missing = 0.03, low.coverage = 15,
-optimal.off.target.counts = 120, plot = FALSE, ...) {
+optimal.off.target.counts = 120, estimate.noise = TRUE, plot = FALSE, ...) {
     normal.coverage.files <- normalizePath(normal.coverage.files)
 
     if (any(duplicated(normal.coverage.files))) {
@@ -120,6 +125,40 @@ optimal.off.target.counts = 120, plot = FALSE, ...) {
     }
 
 
+    built <- .buildNormalDBGroups(normals, normals.m, sex, min.coverage,
+        max.missing)
+
+    normalDB <- list(
+        normal.coverage.files = normal.coverage.files,
+        intervals = as.character(normals[[1]]),
+        groups = built$groups,
+        intervals.used = built$intervals.used,
+        sex = sex,
+        low.coverage.targets = low.coverage.targets,
+        version = 9
+    )
+    normalDB <- .calculateIntervalWeights(normalDB, normals, plot = plot)
+    if (estimate.noise) {
+        build.fun <- function(idx) {
+            old.threshold <- flog.threshold()
+            flog.threshold("WARN")
+            on.exit(flog.threshold(old.threshold))
+            b <- .buildNormalDBGroups(normals[idx], normals.m[, idx, drop = FALSE],
+                sex[idx], min.coverage, max.missing)
+            list(normal.coverage.files = normal.coverage.files[idx],
+                intervals = normalDB$intervals, groups = b$groups,
+                intervals.used = b$intervals.used, sex = sex[idx], version = 9)
+        }
+        normalDB$noise <- .estimateNormalDBNoise(normals, build.fun,
+            normalDB$intervals.used)
+    }
+    normalDB
+}
+
+# Standardizes on-target and off-target counts of normals and merges back
+# interval statistics
+.buildNormalDBGroups <- function(normals, normals.m, sex, min.coverage,
+    max.missing) {
     groups <- lapply(c(TRUE, FALSE), function(on.target) {
         idx <- normals[[1]]$on.target == on.target
         intervals <- normals[[1]][idx]
@@ -127,8 +166,8 @@ optimal.off.target.counts = 120, plot = FALSE, ...) {
             flog.info("Processing %s-target regions...",
                 ifelse(on.target, "on", "off"))
         }
-        .standardizeNormals(normals.m[idx, ], normals[[1]][idx], min.coverage,
-            max.missing, sex)
+        .standardizeNormals(normals.m[idx, , drop = FALSE], normals[[1]][idx],
+            min.coverage, max.missing, sex)
     })
 
     # merge back some on-target and off-target interval statistics
@@ -141,18 +180,8 @@ optimal.off.target.counts = 120, plot = FALSE, ...) {
         intervals.used[!normals[[1]]$on.target] <- groups[[2]]$intervals.used
         fraction.missing[!normals[[1]]$on.target] <- groups[[2]]$fraction.missing
     }
-   
-    normalDB <- list(
-        normal.coverage.files = normal.coverage.files,
-        intervals = as.character(normals[[1]]),
-        groups = groups,
-        intervals.used = intervals.used,
-        sex = sex,
-        low.coverage.targets = low.coverage.targets,
-        version = 8
-    )
-    normalDB <- .calculateIntervalWeights(normalDB, normals, plot = plot)
-    normalDB
+    list(groups = groups, intervals.used = intervals.used,
+        fraction.missing = fraction.missing)
 }
 
 .warnLowCoverageTargets <- function(counts, intervals, low.coverage) {

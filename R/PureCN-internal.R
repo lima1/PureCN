@@ -4,25 +4,66 @@ globalVariables(names=c("Gene", "LR", "chrom", "seg.id", "seg.length",
 
 # calculates the log-likelihood of a segment, given log-ratios, the
 # log ratio standard deviation, purity, copy number and ploidy.
-# for sub-clonal alterations, it uses a uniform distribution, otherwise
-# multiple gaussians for all tested copy numbers. 
-.calcLlikSegment <- function(subclonal, lr, sd.seg, p, Ci, total.ploidy, 
-max.exon.ratio) {
+#
+# The interval log-ratios lr of a segment are modeled as
+#   lr_i = mu + u + e_i, u ~ N(0, sigma.L^2), e_i ~ N(0, sd.seg^2 + tau^2)
+# with mu the expected log-ratio of the copy number state, sigma.L the
+# long-range (segment-level) noise and tau the short-range noise not captured
+# by the interval standard deviation (see .getSegmentNoise). The likelihood
+# factorizes into a within-segment part that does not depend on the state and
+# a part for the segment mean. Sub-clonal segments are modeled, as in ABSOLUTE,
+# with a copy number uniformly distributed in [0, noise$cmax], mapped to the
+# log-ratio scale. noise$w is the prior probability of the sub-clonal state.
+.calcLlikSegment <- function(subclonal, lr, sd.seg, p, Ci, total.ploidy,
+noise) {
     if (subclonal) {
-        return(.calcLlikSegmentSubClonal(lr, max.exon.ratio))
+        return(.calcLlikSegmentSubClonal(lr, sd.seg, p, total.ploidy, noise))
     }
+    .calcLlikSegmentClonal(lr, sd.seg, p, Ci, total.ploidy, noise)
+}
 
-    .calcLlikSegmentClonal(lr, sd.seg, p, Ci, total.ploidy)
+# state-independent part of the segment likelihood
+.calcLlikSegmentWithin <- function(lr, s2) {
+    n <- length(lr)
+    ssw <- sum((lr - mean(lr))^2)
+    -(n - 1) / 2 * log(2 * pi * s2) - ssw / (2 * s2) - 0.5 * log(n)
 }
-.calcLlikSegmentClonal <- function(lr, sd.seg, p, Ci, total.ploidy) {
-    sum(dnorm(lr, mean = log2((p * Ci + (1 - p) * 2)/total.ploidy), 
-        sd = sd.seg, log = TRUE))
+
+.calcLlikSegmentClonal <- function(lr, sd.seg, p, Ci, total.ploidy, noise) {
+    n <- length(lr)
+    if (!n) return(0)
+    s2 <- sd.seg^2 + noise$tau^2
+    mu <- log2((p * Ci + (1 - p) * 2) / total.ploidy)
+    .calcLlikSegmentWithin(lr, s2) +
+        dnorm(mean(lr), mean = mu, sd = sqrt(s2 / n + noise$sigma.L^2),
+            log = TRUE) + log((1 - noise$w) / noise$K)
 }
-.calcLlikSegmentSubClonal <- function(lr, max.exon.ratio) {
-    sum(dunif(
-        x =  vapply(2^lr, function(y) min(y, max.exon.ratio), double(1)), 
-        min = 0, max = max.exon.ratio, log = TRUE))
+
+.calcLlikSegmentSubClonal <- function(lr, sd.seg, p, total.ploidy, noise) {
+    n <- length(lr)
+    if (!n) return(0)
+    s2 <- sd.seg^2 + noise$tau^2
+    m <- mean(lr)
+    # segment means corresponding to copy number 0 and cmax
+    m.lo <- log2(2 * (1 - p) / total.ploidy)
+    m.hi <- log2((p * noise$cmax + 2 * (1 - p)) / total.ploidy)
+    mb <- min(max(m, m.lo), m.hi)
+    # density of the segment mean: uniform on copy number, dC/dm Jacobian
+    llik <- log(2^mb * log(2) * total.ploidy / p / noise$cmax)
+    # outside the range, fall off with the noise of the segment mean
+    if (mb != m) {
+        se <- sqrt(s2 / n + noise$sigma.L^2)
+        llik <- llik - (m - mb)^2 / (2 * se^2)
+    }
+    .calcLlikSegmentWithin(lr, s2) + llik + log(noise$w)
 }
+
+# Noise parameters of the segment likelihood
+.getNoiseModel <- function(tau, sigma.L, test.num.copy, w) {
+    list(tau = tau, sigma.L = sigma.L, w = w, K = length(test.num.copy),
+         cmax = max(test.num.copy) + 1)
+}
+
 # Previously calculated likelihood scores do not take the segmentation into
 # account. This will find the most likely segment minor copy number
 .calcMsSegmentC <- function(yy, test.num.copy, Ci, prior.K, mapping.bias.ok, 
@@ -642,7 +683,7 @@ c(test.num.copy, round(opt.C))[i], prior.K, mapping.bias.ok, seg.id, min.variant
 }
     
 .optimizeGrid <- function(test.purity, min.ploidy, max.ploidy, test.num.copy = 0:7, 
-    exon.lrs, seg, sd.seg, li, max.exon.ratio, max.non.clonal, BPPARAM) {
+    exon.lrs, seg, sd.seg, li, noise, max.non.clonal, BPPARAM) {
     ploidy.grid <- seq(min.ploidy, max.ploidy, by = 0.2)
     if (min.ploidy < 1.8 && max.ploidy > 2.2) {
         ploidy.grid <- c(seq(min.ploidy, 1.8, by = 0.2), 1.9, 2, 2.1, seq(2.2, max.ploidy, 
@@ -655,7 +696,7 @@ c(test.num.copy, round(opt.C))[i], prior.K, mapping.bias.ok, seg.id, min.variant
         lapply(ploidy.grid, function(D) {
             dt <- p/D
             llik.all <- lapply(seq_along(exon.lrs), function(i) .calcLlikSegmentExonLrs(exon.lrs[[i]], 
-                log.ratio.offset, max.exon.ratio, sd.seg, dt, b, D, test.num.copy))
+                log.ratio.offset, noise, sd.seg, dt, b, D, test.num.copy))
             subclonal <- vapply(llik.all, which.max, double(1)) == 1
             subclonal.f <- length(unlist(exon.lrs[subclonal]))/length(unlist(exon.lrs))
             if (subclonal.f > max.non.clonal) return(-Inf)
@@ -727,11 +768,13 @@ c(test.num.copy, round(opt.C))[i], prior.K, mapping.bias.ok, seg.id, min.variant
     list(all = mm, candidates = candidates[order(candidates$llik, decreasing = TRUE), 
         ])
 }
-.calcLlikSegmentExonLrs <- function(exon.lrs, log.ratio.offset, max.exon.ratio, sd.seg, 
+.calcLlikSegmentExonLrs <- function(exon.lrs, log.ratio.offset, noise, sd.seg, 
     dt, b, D, test.num.copy) {
-    c(.calcLlikSegmentSubClonal(exon.lrs + log.ratio.offset, max.exon.ratio), vapply(test.num.copy, 
-        function(Ci) sum(dnorm(exon.lrs + log.ratio.offset, mean = log2(dt * Ci + 
-            b/D), sd = sd.seg, log = TRUE)),double(1)))
+    p <- dt * D
+    lr <- exon.lrs + log.ratio.offset
+    c(.calcLlikSegmentSubClonal(lr, sd.seg, p, D, noise), vapply(test.num.copy, 
+        function(Ci) .calcLlikSegmentClonal(lr, sd.seg, p, Ci, D, noise),
+        double(1)))
 }
 
 # This function is used to punish more complex copy number models
@@ -767,7 +810,7 @@ c(test.num.copy, round(opt.C))[i], prior.K, mapping.bias.ok, seg.id, min.variant
 }
 
 .sampleOffsetFast <- function(test.num.copy, seg, exon.lrs, sd.seg, p, C, total.ploidy, 
-    max.exon.ratio, simulated.annealing, log.ratio.calibration) {
+    noise, simulated.annealing, log.ratio.calibration) {
     # Gibbs sample offset
     test.offset <- seq(sd.seg * -log.ratio.calibration, sd.seg * log.ratio.calibration, 
         by = 0.01)
@@ -781,7 +824,7 @@ c(test.num.copy, round(opt.C))[i], prior.K, mapping.bias.ok, seg.id, min.variant
                 b <- 2 * (1 - p)
                 D <- total.ploidy
                 dt <- p/D
-                llik.all <- .calcLlikSegmentExonLrs(exon.lrs[[i]], px, max.exon.ratio, 
+                llik.all <- .calcLlikSegmentExonLrs(exon.lrs[[i]], px, noise, 
                   sd.seg, dt, b, D, test.num.copy)
                 vapply(llik.all, max, double(1))
             }, double(1+length(test.num.copy))))
@@ -793,7 +836,7 @@ c(test.num.copy, round(opt.C))[i], prior.K, mapping.bias.ok, seg.id, min.variant
     })
     do.call(c, lapply(seq_along(lr), function(i) rep(lr[[i]], length(seg.ids.by.chr[[i]]))))
 }
-.sampleError <- function(subclonal, seg, exon.lrs, sd.seg, p, C, total.ploidy, max.exon.ratio, 
+.sampleError <- function(subclonal, seg, exon.lrs, sd.seg, p, C, total.ploidy, noise, 
     simulated.annealing, iter, log.ratio.calibration, log.ratio.offset) {
     # Gibbs sample error
     test.error <- seq(sd.seg, sd.seg + sd.seg * 0.2, length.out = 5)
@@ -802,7 +845,7 @@ c(test.num.copy, round(opt.C))[i], prior.K, mapping.bias.ok, seg.id, min.variant
     
     px.error <- lapply(test.error, function(error) vapply(seg.ids, 
         function(i) .calcLlikSegment(subclonal[i], exon.lrs[[i]] + log.ratio.offset[i], error, 
-            p, C[i], total.ploidy, max.exon.ratio), double(1))
+            p, C[i], total.ploidy, noise), double(1))
     )
     px.error.s <- sapply(px.error, sum, na.rm = TRUE)
     if (simulated.annealing) 
@@ -812,7 +855,7 @@ c(test.num.copy, round(opt.C))[i], prior.K, mapping.bias.ok, seg.id, min.variant
         cumsum(px.error.s)))]
 }
 
-.sampleOffset <- function(subclonal, seg, exon.lrs, sd.seg, p, C, total.ploidy, max.exon.ratio, 
+.sampleOffset <- function(subclonal, seg, exon.lrs, sd.seg, p, C, total.ploidy, noise, 
     simulated.annealing, iter, log.ratio.calibration = 0.25) {
     # Gibbs sample offset
     test.offset <- seq(sd.seg * -log.ratio.calibration, sd.seg * log.ratio.calibration, 
@@ -823,7 +866,7 @@ c(test.num.copy, round(opt.C))[i], prior.K, mapping.bias.ok, seg.id, min.variant
     lr <- lapply(seq_along(seg.ids.by.chr), function(j) {
         px.offset <- lapply(test.offset, function(px) vapply(seg.ids.by.chr[[j]], 
             function(i) .calcLlikSegment(subclonal[i], exon.lrs[[i]] + px, sd.seg, 
-                p, C[i], total.ploidy, max.exon.ratio), double(1))
+                p, C[i], total.ploidy, noise), double(1))
         )
         
         px.offset.s <- sapply(px.offset, sum, na.rm = TRUE)

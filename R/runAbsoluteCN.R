@@ -127,7 +127,8 @@
 #' apparent only at high coverages have a dramatic influence on likelihood
 #' scores. Only relevant for \code{model = "beta"}.
 #' @param max.non.clonal Maximum genomic fraction assigned to a subclonal copy
-#' number state.
+#' number state. The prior probability of the sub-clonal state is estimated
+#' for each sample and capped at this value.
 #' @param max.homozygous.loss \code{double(2)} with maximum chromosome fraction
 #' assigned to homozygous loss and maximum size of a homozygous loss segment.
 #' @param non.clonal.M Average expected cellular fraction of sub-clonal somatic
@@ -149,6 +150,19 @@
 #' that should converge quickly. Allowed range is 10 to 250.
 #' @param log.ratio.calibration Re-calibrate log-ratios in the window
 #' \code{purity*log.ratio.calibration}.
+#' @param interval.noise Short-range noise of interval log-ratios not
+#' reflected in their standard deviation (correlation of neighboring
+#' intervals). The variance of a segment mean of \code{n} intervals is
+#' modeled as \code{(sd^2 + interval.noise^2) / n + segment.noise^2}. If
+#' \code{NULL}, uses the estimate of the \code{normalDB} if available,
+#' otherwise 0.08.
+#' @param segment.noise Long-range noise of segment log-ratios (waviness)
+#' that does not average out with segment length. Segment means deviating
+#' from the expected log-ratio of integer copy numbers by more than this noise
+#' are called sub-clonal. If \code{NULL}, uses the largest of 0.015, the
+#' estimate of the \code{normalDB} and an estimate from the tumor log-ratios
+#' within segments, which captures sample-specific noise, for example of FFPE
+#' samples.
 #' @param smooth.log.ratio Smooth \code{log.ratio} using the \code{DNAcopy}
 #' package.
 #' @param model.homozygous Homozygous germline SNPs are uninformative and by
@@ -303,7 +317,8 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
     candidates = NULL, min.coverage = 15, max.coverage.vcf = 300,
     max.non.clonal = 0.2, max.homozygous.loss = c(0.05, 1e07),
     non.clonal.M = 1 / 3, max.mapping.bias = 0.8, max.pon = 3, iterations = 30,
-    min.variants.segment = 5, log.ratio.calibration = 0.1, smooth.log.ratio = TRUE,
+    min.variants.segment = 5, log.ratio.calibration = 0.1,
+    interval.noise = NULL, segment.noise = NULL, smooth.log.ratio = TRUE,
     model.homozygous = FALSE, error = 0.001,
     interval.file = NULL, max.dropout = c(0.95, 1.1),
     min.logr.sdev = 0.15, max.logr.sdev = 0.6,
@@ -491,7 +506,8 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
          flog.info("Mean off-target bin size: %.0f",
             mean(width(tumor[!tumor$on.target]), na.rm = TRUE))
     }
-    # not needed anymore
+    # noise estimates of the normal database, then not needed anymore
+    normalDB.noise <- normalDB$noise
     normalDB <- NULL
 
     if (smooth.log.ratio) {
@@ -691,7 +707,11 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
     # renormalize, in case segmentation function changed means
     exon.lrs <- .postprocessLogRatios(exon.lrs, seg$seg.mean)
 
-    max.exon.ratio <- 4
+    # noise model of the segment log-ratios
+    noise.est <- .getSegmentNoise(exon.lrs, normalDB.noise, interval.noise,
+        segment.noise, use.tumor = is.null(seg.file) || !.isFakeLogRatio(log.ratio))
+    noise <- .getNoiseModel(noise.est$tau, noise.est$sigma.L, test.num.copy,
+        w = .initSubclonalPrior())
 
     # show log-ratio histogram and on/off-target log-ratios
     if (plot.cnv) {
@@ -732,7 +752,7 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
     } else {
         candidate.solutions <- .optimizeGrid(.get2DPurityGrid(test.purity),
             min.ploidy, max.ploidy, test.num.copy = test.num.copy,
-            exon.lrs, seg, sd.seg, li, max.exon.ratio, max.non.clonal, BPPARAM)
+            exon.lrs, seg, sd.seg, li, noise, max.non.clonal, BPPARAM)
 
         # if we have > 20 somatic mutations, we can try estimating purity based on
         # allelic fractions and assuming diploid genomes.
@@ -783,6 +803,7 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
                 cpi, nrow(candidate.solutions$candidates), p, total.ploidy)
 
             subclonal <- rep(FALSE, nrow(seg))
+            noise$w <- .initSubclonalPrior()
             old.llik <- -1
             cnt.llik.equal <- 0
             C.likelihood <- matrix(ncol = length(test.num.copy) + 1, nrow = nrow(seg))
@@ -806,7 +827,7 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
                   break
                 if (iter == 1)
                   log.ratio.offset <- .sampleOffsetFast(test.num.copy, seg, exon.lrs,
-                    sd.seg, p, C, total.ploidy, max.exon.ratio, simulated.annealing,
+                    sd.seg, p, C, total.ploidy, noise, simulated.annealing,
                     log.ratio.calibration)
 
                 # in the first iteration, we do not have integer copy numbers yet (corresponding
@@ -817,7 +838,7 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
                   px.rij <- lapply(test.purity.local, function(px) vapply(which(!is.na(C)),
                     function(i) .calcLlikSegment(subclonal = subclonal[i], lr = exon.lrs[[i]] +
                       log.ratio.offset[i], sd.seg = sd.seg, p = px, Ci = C[i], total.ploidy = total.ploidy,
-                      max.exon.ratio = max.exon.ratio), double(1)))
+                      noise = noise), double(1)))
                   px.rij.s <- vapply(px.rij, sum, na.rm = TRUE, double(1)) +
                       log(prior.purity.local)
 
@@ -832,10 +853,10 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
                   # Gibbs sample offset
                   if (iter > 2) {
                     log.ratio.offset <- .sampleOffset(subclonal, seg, exon.lrs, sd.seg,
-                      p, C, total.ploidy, max.exon.ratio, simulated.annealing, iter,
+                      p, C, total.ploidy, noise, simulated.annealing, iter,
                       log.ratio.calibration)
                     sd.seg <- .sampleError(subclonal, seg, exon.lrs, sd.seg.orig,
-                      p, C, total.ploidy, max.exon.ratio, simulated.annealing, iter,
+                      p, C, total.ploidy, noise, simulated.annealing, iter,
                       log.ratio.calibration, log.ratio.offset)
                    }
                 }
@@ -848,7 +869,7 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
                 # subclonal status
                 llik <- sum(vapply(which(!is.na(C)), function(i) .calcLlikSegment(subclonal = subclonal[i],
                   lr = exon.lrs[[i]] + log.ratio.offset[i], sd.seg = sd.seg, p = p,
-                  Ci = C[i], total.ploidy = total.ploidy, max.exon.ratio = max.exon.ratio),
+                  Ci = C[i], total.ploidy = total.ploidy, noise = noise),
                   double(1)))
 
                 if (is.na(llik)) {
@@ -866,7 +887,7 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
 
                   p.rij <- vapply(test.num.copy, function(Ci) .calcLlikSegment(subclonal = FALSE,
                     lr = exon.lrs[[i]] + log.ratio.offset[i], sd.seg = sd.seg, p = p,
-                    Ci = Ci, total.ploidy = total.ploidy, max.exon.ratio = max.exon.ratio),
+                    Ci = Ci, total.ploidy = total.ploidy, noise = noise),
                     double(1))
 
                   # calculate tumor ploidy for all possible copy numbers in this segment
@@ -900,7 +921,7 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
 
                   # model sub clonal state with a uniform distribution
                   p.rij <- c(p.rij, .calcLlikSegmentSubClonal(exon.lrs[[i]] + log.ratio.offset[i],
-                    max.exon.ratio))
+                    sd.seg, p, total.ploidy, noise))
 
                   C.likelihood[i, ] <- exp(p.rij - max(p.rij))
 
@@ -939,6 +960,8 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
                     subclonal[i] <- FALSE
                   }
                 }
+                # update the prior probability of the sub-clonal state
+                noise$w <- .updateSubclonalPrior(C.likelihood, li, max.non.clonal)
             }
             if (subclonal.f < max.non.clonal && abs(total.ploidy - candidate.solutions$candidates$ploidy[cpi]) <
                 1) 
@@ -956,7 +979,8 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
              seg = seg.adjusted, C.likelihood = C.likelihood, fraction.subclonal = subclonal.f,
              fraction.homozygous.loss = sum(li[which(C < 0.01)]) / sum(li),
              log.ratio.offset = log.ratio.offset,
-             log.ratio.sdev = sd.seg, SA.iterations = iter, candidate.id = cpi)
+             log.ratio.sdev = sd.seg, segment.noise = noise,
+             SA.iterations = iter, candidate.id = cpi)
     }
 
     .fitSolution <- function(sol) {
@@ -1018,7 +1042,7 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
                         .calcLlikSegment(subclonal = sol$ML.Subclonal[i],
                         lr = exon.lrs[[i]] + sol$log.ratio.offset[i], sd.seg = sol$log.ratio.sdev, p = px, 
                         Ci = sol$ML.C[i], total.ploidy = px * (sum(sol$seg$size * sol$ML.C))/sum(sol$seg$size) + (1 - 
-                          px) * 2, max.exon.ratio = max.exon.ratio), double(1)))
+                          px) * 2, noise = sol$segment.noise), double(1)))
 
                       px.rij.s <- vapply(px.rij, sum, na.rm = TRUE, double(1)) + 
                           log(pp) + vapply(res.snvllik, 

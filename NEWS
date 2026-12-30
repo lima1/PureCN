@@ -3,6 +3,28 @@ Changes in version 3.0.0
 
 NEW FEATURES
 
+    o New likelihood model for sub-clonal copy number states, closer to
+      ABSOLUTE. Segments are now scored by their mean log-ratio, with a
+      variance of (sd^2 + interval.noise^2) / n + segment.noise^2 for n
+      intervals, instead of independently per interval. Long sub-clonal
+      segments are therefore no longer forced to integer copy numbers,
+      which previously also biased purity downwards in samples with
+      substantial sub-clonal alterations. Sub-clonal segments have a copy
+      number uniformly distributed between 0 and max(test.num.copy) + 1,
+      and the prior probability of the sub-clonal state is estimated for
+      each sample, capped at max.non.clonal. The internal max.exon.ratio
+      constant was removed.
+    o New runAbsoluteCN arguments interval.noise and segment.noise
+      (PureCN.R --interval-noise and --segment-noise). By default,
+      segment.noise is the largest of 0.015, the normal database estimate
+      and an estimate from the tumor log-ratios within segments, which
+      captures sample-specific noise, for example in FFPE samples.
+    o createNormalDatabase estimates the short- and long-range noise of
+      segment log-ratios by cross-validation (leave-one-out for up to 10
+      normals, 5-fold up to 100, otherwise 2-fold; at least 4 normals).
+      Estimates are shrunk towards the defaults when based on few normals.
+      New argument estimate.noise (NormalDB.R --skip-noise-estimation).
+      The normal database version is now 9.
     o Copy numbers for chrX and chrY in male samples. Sex chromosomes are
       now segmented with all other chromosomes, but purity and ploidy are
       estimated from diploid chromosomes only. Sex chromosome segments

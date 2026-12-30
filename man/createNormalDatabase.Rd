@@ -12,6 +12,7 @@ createNormalDatabase(
   max.missing = 0.03,
   low.coverage = 15,
   optimal.off.target.counts = 120,
+  estimate.noise = TRUE,
   plot = FALSE,
   ...
 )
@@ -39,6 +40,12 @@ specified fraction of normal samples.}
 
 \item{optimal.off.target.counts}{Used to suggest an optimal off-target
 interval width (BETA).}
+
+\item{estimate.noise}{Estimate the short- and long-range noise of segment
+log-ratios by cross-validation (leave-one-out for up to 10 normals, 5-fold
+up to 100 normals, otherwise 2-fold). Requires at least 4 normals. Used by
+\code{\link{runAbsoluteCN}} to model segment log-ratios. Set to
+\code{FALSE} to save time with very large databases.}
 
 \item{plot}{Diagnostics plot, useful to tune parameters.}
 

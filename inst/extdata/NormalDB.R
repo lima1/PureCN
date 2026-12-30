@@ -17,6 +17,8 @@ option_list <- list(
     make_option(c("--min-normals-position-specific-fit"), action = "store", type = "integer",
         default = formals(PureCN::calculateMappingBiasVcf)$min.normals.position.specific.fit,
         help = "Only change if you know what you are doing [default %default]"),
+    make_option(c("--skip-noise-estimation"), action = "store_true", default = FALSE,
+        help = "Skip the cross-validated estimation of segment log-ratio noise (saves time with very large panels of normals)"),
     make_option(c("--out-dir"), action = "store", type = "character", default = NULL,
         help = "Output directory to which results should be written"),
     make_option(c("--rds-version"), action = "store", type = "integer", default = NULL,
@@ -144,7 +146,8 @@ if (length(coverageFiles)) {
         interval.weight.png <- .getFileName(outdir, "interval_weights", ".png", assay,
             genome)
         png(interval.weight.png, width = 800, height = 400)
-        normalDB <- createNormalDatabase(coverageFiles, plot = TRUE)
+        normalDB <- createNormalDatabase(coverageFiles,
+            estimate.noise = !opt[["skip_noise_estimation"]], plot = TRUE)
         invisible(dev.off())
         saveRDS(normalDB, file = output.file, version = opt[["rds_version"]])
         if (length(normalDB$low.coverage.targets) > 0) {

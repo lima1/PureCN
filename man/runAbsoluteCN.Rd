@@ -48,6 +48,8 @@ runAbsoluteCN(
   iterations = 30,
   min.variants.segment = 5,
   log.ratio.calibration = 0.1,
+  interval.noise = NULL,
+  segment.noise = NULL,
   smooth.log.ratio = TRUE,
   model.homozygous = FALSE,
   error = 0.001,
@@ -227,7 +229,8 @@ apparent only at high coverages have a dramatic influence on likelihood
 scores. Only relevant for \code{model = "beta"}.}
 
 \item{max.non.clonal}{Maximum genomic fraction assigned to a subclonal copy
-number state.}
+number state. The prior probability of the sub-clonal state is estimated
+for each sample and capped at this value.}
 
 \item{max.homozygous.loss}{\code{double(2)} with maximum chromosome fraction
 assigned to homozygous loss and maximum size of a homozygous loss segment.}
@@ -256,6 +259,21 @@ minor copy number estimation is not reliable with insufficient variants.}
 
 \item{log.ratio.calibration}{Re-calibrate log-ratios in the window
 \code{purity*log.ratio.calibration}.}
+
+\item{interval.noise}{Short-range noise of interval log-ratios not
+reflected in their standard deviation (correlation of neighboring
+intervals). The variance of a segment mean of \code{n} intervals is
+modeled as \code{(sd^2 + interval.noise^2) / n + segment.noise^2}. If
+\code{NULL}, uses the estimate of the \code{normalDB} if available,
+otherwise 0.08.}
+
+\item{segment.noise}{Long-range noise of segment log-ratios (waviness)
+that does not average out with segment length. Segment means deviating
+from the expected log-ratio of integer copy numbers by more than this noise
+are called sub-clonal. If \code{NULL}, uses the largest of 0.015, the
+estimate of the \code{normalDB} and an estimate from the tumor log-ratios
+within segments, which captures sample-specific noise, for example of FFPE
+samples.}
 
 \item{smooth.log.ratio}{Smooth \code{log.ratio} using the \code{DNAcopy}
 package.}
