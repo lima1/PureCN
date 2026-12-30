@@ -59,10 +59,9 @@ test_that("noise sources are combined as documented", {
     n <- PureCN:::.getSegmentNoise(exon.lrs)
     expect_equal(n$sigma.L, 0.015)
     expect_equal(n$sigma.L.source, "default")
-    # user provided values win
-    n <- PureCN:::.getSegmentNoise(exon.lrs, interval.noise = 0.05,
-        segment.noise = 0.01)
-    expect_equal(n$tau, 0.05)
+    # user provided value wins
+    n <- PureCN:::.getSegmentNoise(exon.lrs, segment.logr.sdev = 0.01)
+    expect_equal(n$tau, 0.08)
     expect_equal(n$sigma.L, 0.01)
     expect_equal(n$sigma.L.source, "user")
     # normalDB estimates are shrunk towards the defaults

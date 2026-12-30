@@ -86,14 +86,12 @@
 # Combines user provided values, normal database and tumor estimates and
 # defaults into tau and sigma.L
 .getSegmentNoise <- function(exon.lrs, normalDB.noise = NULL,
-    interval.noise = NULL, segment.noise = NULL, use.tumor = TRUE) {
+    segment.logr.sdev = NULL, use.tumor = TRUE, sd.seg = NA,
+    min.logr.sdev = NA) {
     d <- .noiseDefaults
     n.normals <- if (is.null(normalDB.noise$n.normals)) 0 else
         normalDB.noise$n.normals
-    if (!is.null(interval.noise)) {
-        tau <- interval.noise
-        tau.source <- "user"
-    } else if (n.normals > 0) {
+    if (n.normals > 0) {
         tau <- .shrinkNoise(normalDB.noise$tau, n.normals, d$tau, d$nu.normals)
         tau.source <- "normalDB"
     } else {
@@ -103,8 +101,8 @@
     ret <- list(tau = tau, tau.source = tau.source, sigma.L.normalDB = NA,
         sigma.L.tumor = NA, n.windows = 0)
 
-    if (!is.null(segment.noise)) {
-        ret$sigma.L <- segment.noise
+    if (!is.null(segment.logr.sdev)) {
+        ret$sigma.L <- segment.logr.sdev
         ret$sigma.L.source <- "user"
     } else {
         candidates <- c(default = d$sigma.L)
@@ -123,10 +121,11 @@
         ret$sigma.L <- max(candidates)
         ret$sigma.L.source <- names(candidates)[which.max(candidates)]
     }
-    flog.info("Segment noise: short-range %.3f (%s), long-range %.3f (%s).",
-        ret$tau, ret$tau.source, ret$sigma.L, ret$sigma.L.source)
+    flog.info("Log-ratio standard deviation: interval %.3f (minimum %.2f), short-range %.3f (%s), segment %.3f (%s).",
+        sd.seg, min.logr.sdev, ret$tau, ret$tau.source, ret$sigma.L,
+        ret$sigma.L.source)
     if (is.finite(ret$sigma.L.tumor)) {
-        flog.info("Long-range noise estimated in tumor: %.3f (%i windows).",
+        flog.info("Segment log-ratio standard deviation estimated in tumor: %.3f (%i windows).",
             ret$sigma.L.tumor, as.integer(ret$n.windows))
     }
     ret

@@ -48,8 +48,7 @@ runAbsoluteCN(
   iterations = 30,
   min.variants.segment = 5,
   log.ratio.calibration = 0.1,
-  interval.noise = NULL,
-  segment.noise = NULL,
+  segment.logr.sdev = NULL,
   smooth.log.ratio = TRUE,
   model.homozygous = FALSE,
   error = 0.001,
@@ -260,19 +259,19 @@ minor copy number estimation is not reliable with insufficient variants.}
 \item{log.ratio.calibration}{Re-calibrate log-ratios in the window
 \code{purity*log.ratio.calibration}.}
 
-\item{interval.noise}{Short-range noise of interval log-ratios not
-reflected in their standard deviation (correlation of neighboring
-intervals). The variance of a segment mean of \code{n} intervals is
-modeled as \code{(sd^2 + interval.noise^2) / n + segment.noise^2}. If
-\code{NULL}, uses the estimate of the \code{normalDB} if available,
-otherwise 0.08.}
-
-\item{segment.noise}{Long-range noise of segment log-ratios (waviness)
-that does not average out with segment length. Segment means deviating
-from the expected log-ratio of integer copy numbers by more than this noise
-are called sub-clonal. If \code{NULL}, uses the largest of 0.015, the
-estimate of the \code{normalDB} and an estimate from the tumor log-ratios
-within segments, which captures sample-specific noise, for example of FFPE
+\item{segment.logr.sdev}{Standard deviation of segment mean log-ratios
+around the expected log-ratios of integer copy numbers, caused by
+long-range noise (waviness) that does not average out with segment length.
+Unlike \code{min.logr.sdev} and \code{max.logr.sdev}, which concern the
+standard deviation of interval log-ratios, this is a segment-level
+quantity. The variance of a segment mean of \code{n} intervals is modeled
+as \code{(sd^2 + tau^2) / n + segment.logr.sdev^2}, with \code{sd} the
+interval standard deviation and \code{tau} short-range noise of
+neighboring intervals, estimated in the \code{normalDB} (default 0.08).
+Segment means deviating clearly more are called sub-clonal. If
+\code{NULL}, uses the largest of 0.015, the estimate of the
+\code{normalDB} and an estimate from the tumor log-ratios within
+segments, which captures sample-specific noise, for example of FFPE
 samples.}
 
 \item{smooth.log.ratio}{Smooth \code{log.ratio} using the \code{DNAcopy}
@@ -310,7 +309,7 @@ Requires \code{interval.file}.}
 model. Useful to make fitting more robust to outliers in very clean
 data.}
 
-\item{max.logr.sdev}{Flag noisy samples with segment log-ratio standard
+\item{max.logr.sdev}{Flag noisy samples with interval log-ratio standard
 deviation larger than this. Assay specific and needs to be calibrated.}
 
 \item{max.segments}{Flag noisy samples with a large number of segments.

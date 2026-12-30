@@ -150,18 +150,19 @@
 #' that should converge quickly. Allowed range is 10 to 250.
 #' @param log.ratio.calibration Re-calibrate log-ratios in the window
 #' \code{purity*log.ratio.calibration}.
-#' @param interval.noise Short-range noise of interval log-ratios not
-#' reflected in their standard deviation (correlation of neighboring
-#' intervals). The variance of a segment mean of \code{n} intervals is
-#' modeled as \code{(sd^2 + interval.noise^2) / n + segment.noise^2}. If
-#' \code{NULL}, uses the estimate of the \code{normalDB} if available,
-#' otherwise 0.08.
-#' @param segment.noise Long-range noise of segment log-ratios (waviness)
-#' that does not average out with segment length. Segment means deviating
-#' from the expected log-ratio of integer copy numbers by more than this noise
-#' are called sub-clonal. If \code{NULL}, uses the largest of 0.015, the
-#' estimate of the \code{normalDB} and an estimate from the tumor log-ratios
-#' within segments, which captures sample-specific noise, for example of FFPE
+#' @param segment.logr.sdev Standard deviation of segment mean log-ratios
+#' around the expected log-ratios of integer copy numbers, caused by
+#' long-range noise (waviness) that does not average out with segment length.
+#' Unlike \code{min.logr.sdev} and \code{max.logr.sdev}, which concern the
+#' standard deviation of interval log-ratios, this is a segment-level
+#' quantity. The variance of a segment mean of \code{n} intervals is modeled
+#' as \code{(sd^2 + tau^2) / n + segment.logr.sdev^2}, with \code{sd} the
+#' interval standard deviation and \code{tau} short-range noise of
+#' neighboring intervals, estimated in the \code{normalDB} (default 0.08).
+#' Segment means deviating clearly more are called sub-clonal. If
+#' \code{NULL}, uses the largest of 0.015, the estimate of the
+#' \code{normalDB} and an estimate from the tumor log-ratios within
+#' segments, which captures sample-specific noise, for example of FFPE
 #' samples.
 #' @param smooth.log.ratio Smooth \code{log.ratio} using the \code{DNAcopy}
 #' package.
@@ -192,7 +193,7 @@
 #' @param min.logr.sdev Minimum log-ratio standard deviation used in the
 #' model. Useful to make fitting more robust to outliers in very clean
 #' data.
-#' @param max.logr.sdev Flag noisy samples with segment log-ratio standard
+#' @param max.logr.sdev Flag noisy samples with interval log-ratio standard
 #' deviation larger than this. Assay specific and needs to be calibrated.
 #' @param max.segments Flag noisy samples with a large number of segments.
 #' Assay specific and needs to be calibrated.
@@ -318,7 +319,7 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
     max.non.clonal = 0.2, max.homozygous.loss = c(0.05, 1e07),
     non.clonal.M = 1 / 3, max.mapping.bias = 0.8, max.pon = 3, iterations = 30,
     min.variants.segment = 5, log.ratio.calibration = 0.1,
-    interval.noise = NULL, segment.noise = NULL, smooth.log.ratio = TRUE,
+    segment.logr.sdev = NULL, smooth.log.ratio = TRUE,
     model.homozygous = FALSE, error = 0.001,
     interval.file = NULL, max.dropout = c(0.95, 1.1),
     min.logr.sdev = 0.15, max.logr.sdev = 0.6,
@@ -708,8 +709,9 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
     exon.lrs <- .postprocessLogRatios(exon.lrs, seg$seg.mean)
 
     # noise model of the segment log-ratios
-    noise.est <- .getSegmentNoise(exon.lrs, normalDB.noise, interval.noise,
-        segment.noise, use.tumor = is.null(seg.file) || !.isFakeLogRatio(log.ratio))
+    noise.est <- .getSegmentNoise(exon.lrs, normalDB.noise, segment.logr.sdev,
+        use.tumor = is.null(seg.file) || !.isFakeLogRatio(log.ratio),
+        sd.seg = sd.seg, min.logr.sdev = min.logr.sdev)
     noise <- .getNoiseModel(noise.est$tau, noise.est$sigma.L, test.num.copy,
         w = .initSubclonalPrior())
 
@@ -979,7 +981,7 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
              seg = seg.adjusted, C.likelihood = C.likelihood, fraction.subclonal = subclonal.f,
              fraction.homozygous.loss = sum(li[which(C < 0.01)]) / sum(li),
              log.ratio.offset = log.ratio.offset,
-             log.ratio.sdev = sd.seg, segment.noise = noise,
+             log.ratio.sdev = sd.seg, noise.model = noise,
              SA.iterations = iter, candidate.id = cpi)
     }
 
@@ -1042,7 +1044,7 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
                         .calcLlikSegment(subclonal = sol$ML.Subclonal[i],
                         lr = exon.lrs[[i]] + sol$log.ratio.offset[i], sd.seg = sol$log.ratio.sdev, p = px, 
                         Ci = sol$ML.C[i], total.ploidy = px * (sum(sol$seg$size * sol$ML.C))/sum(sol$seg$size) + (1 - 
-                          px) * 2, noise = sol$segment.noise), double(1)))
+                          px) * 2, noise = sol$noise.model), double(1)))
 
                       px.rij.s <- vapply(px.rij, sum, na.rm = TRUE, double(1)) + 
                           log(pp) + vapply(res.snvllik, 
