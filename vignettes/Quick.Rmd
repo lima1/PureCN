@@ -47,6 +47,12 @@ $ Rscript $PURECN/NormalDB.R --out-dir $OUT_REF \
     --genome hg19 --normal-panel $NORMAL_PANEL --assay agilent_v6
 ```
 
+Normal databases created with versions prior to 3.0.0 still work, but lack
+the segment noise estimate used by the sub-clonal copy number model (Section
+\@ref(normaldb)); `PureCN.R` then falls back to estimates from the tumor and
+defaults. We recommend re-running `NormalDB.R` with `--coverage-files` to add
+it.
+
 For upgrades from version 1.6, we highly recommend starting from scratch
 following this tutorial.
 
@@ -341,6 +347,12 @@ Important recommendations:
 - The `--assay` argument is optional and is only used to add the provided assay
   name to all output files
 
+- `NormalDB.R` estimates the noise of segment log-ratios by cross-validation
+  in the normals (leave-one-out for up to 10 normals, 5-fold for up to 100
+  and 2-fold otherwise; at least 4 normals are needed). `PureCN.R` uses this
+  estimate to decide which segments are sub-clonal. With very large
+  panels of normals, `--skip-noise-estimation` saves time
+
 - A warning pointing to the likely use of a wrong baits file means that more
   than 5% of targets have close to 0 coverage in all normal samples. A BED file
   with the low coverage targets will be generated in `--out-dir`.  If for any
@@ -474,6 +486,13 @@ Important recommendations:
       with high heterogenity, it is also recommended to increase
       `--max-non-clonal` to 0.3-0.4 (this will increase the runtime significantly
       for whole-exome data).
+
+    - All assays: segments whose mean log-ratio deviates from all integer
+      copy numbers by clearly more than `--segment-logr-sdev` are called
+      sub-clonal. The default uses the largest of 0.015, the normal database
+      estimate and an estimate from the tumor itself, which accounts for
+      tumors noisier than the normals (for example FFPE tumors with blood
+      normals). It should rarely need to be set manually.
     
     - The choice of the segmentation function can also make a significant
       difference and unfortunately there is not yet a universal method that works
@@ -720,6 +739,7 @@ Argument name          | Corresponding PureCN argument | PureCN function
 `--min-mappability`     | `min.mappability`   | `preprocessIntervals` 
 `--reptiming`          | `reptiming`   | `preprocessIntervals` 
 `--average-reptiming-width`     | `average.reptiming.width` | `preprocessIntervals`  
+`--exclude`            | `exclude` | `preprocessIntervals` 
 `--genome`             | `txdb`, `org` | `annotateTargets` 
 `--out-file`            | | 
 `--export`             | | `rtracklayer::export`  
@@ -736,7 +756,6 @@ Argument name      | Corresponding PureCN argument | PureCN function
 `--bai`            | `index.file` | `calculateBamCoverageByInterval` 
 `--coverage`       | `coverage.file` | `correctCoverageBias`
 `--intervals`      | `interval.file`  | `correctCoverageBias` 
-`--method`         | `method`  | `correctCoverageBias`
 `--keep-duplicates` | `keep.duplicates`  | `calculateBamCoverageByInterval`
 `--chunks`         | `chunks`  | `calculateBamCoverageByInterval`
 `--remove-mapq0`   | `mapqFilter`  | `ScanBamParam`
@@ -756,11 +775,13 @@ Argument name          | Corresponding PureCN argument | PureCN function
 -----------------------|-------------------------------|----------------
 `--coverage-files`   | `normal.coverage.files` | `createNormalDatabase`
 `--normal-panel`    | `normal.panel.vcf.file` | `calculateMappingBiasVcf` 
-`--assay -a`          | Optional assay name | Used in output file names. 
-`--genome -g`        | Optional genome version | Used in output file names. 
+`--assay`          | Optional assay name | Used in output file names. 
+`--genome`        | Optional genome version | Used in output file names. 
 `--genomicsdb-af-field` | For GenomicsDB import, allelic fraction field | `calculateMappingBiasGatk4` 
 `--min-normals-position-specific-fit` | `min.normals.position.specific.fit` | `calculateMappingBiasVcf`, `calculateMappingBiasGatk4` 
-`--out-dir -o`         | | 
+`--skip-noise-estimation` | `estimate.noise` | `createNormalDatabase` 
+`--out-dir`         | | 
+`--rds-version`       | `version` | `saveRDS` 
 `--version -v`        | | 
 `--force -f`          | | 
 `--help -h`           | | 
@@ -785,14 +806,19 @@ Argument name          | Corresponding PureCN argument | PureCN function
 `--stats-file`        | `stats.file` | `filterVcfMuTect`        
 `--min-af`            | `af.range` | `filterVcfBasic` 
 `--snp-blacklist`     | `snp.blacklist` | `filterVcfBasic`     
+`--base-quality-offset` | `base.quality.offset` | `filterVcfBasic`     
+`--min-base-quality`  | `min.base.quality` | `filterVcfBasic`     
+`--min-supporting-reads` | `min.supporting.reads` | `filterVcfBasic`     
 `--error`            | `error` | `runAbsoluteCN`     
 `--db-info-flag`       | `DB.info.flag` | `runAbsoluteCN`     
 `--popaf-info-field`   | `POPAF.info.field` | `runAbsoluteCN`     
 `--cosmic-cnt-info-field`   | `Cosmic.CNT.info.field` | `runAbsoluteCN`     
+`--cosmic-vcf-file`   | `cosmic.vcf.file` | `runAbsoluteCN`     
 `--min-cosmic-cnt`     | `min.cosmic.cnt` | `setPriorVcf`     
 `--interval-padding`          | `interval.padding` | `filterVcfBasic`  
 `--min-total-counts`   | `min.total.counts` | `filterIntervals`  
 `--min-fraction-offtarget`   | `min.fraction.offtarget` | `filterIntervals`  
+`--num-eigen-vectors` | `num.eigen` | `calculateTangentNormal`  
 `--fun-segmentation`  | `fun.segmentation` | `runAbsoluteCN`  
 `--alpha`            | `alpha` | `segmentationCBS` 
 `--undo-sd`           | `undo.SD` | `segmentationCBS` 
@@ -800,6 +826,7 @@ Argument name          | Corresponding PureCN argument | PureCN function
 `--additional-cmd-args`| `additional.cmd.args` | `segmentationGATK4` 
 `--max-segments`      | `max.segments` | `runAbsoluteCN` 
 `--min-logr-sdev`      | `min.logr.sdev` | `runAbsoluteCN` 
+`--segment-logr-sdev`  | `segment.logr.sdev` | `runAbsoluteCN` 
 `--min-purity`        | `test.purity` | `runAbsoluteCN` 
 `--max-purity`        | `test.purity` | `runAbsoluteCN` 
 `--min-ploidy`        | `min.ploidy` | `runAbsoluteCN` 
@@ -814,7 +841,8 @@ Argument name          | Corresponding PureCN argument | PureCN function
 `--max-non-clonal`     | `max.non.clonal` | `runAbsoluteCN`  
 `--max-homozygous-loss` | `max.homozygous.loss` | `runAbsoluteCN`  
 `--out-vcf`           | `return.vcf` | `predictSomatic` 
-`--out -o`           | |                            
+`--out`           | |                            
+`--rds-version`       | `version` | `saveRDS` 
 `--parallel`         | `BPPARAM` | `runAbsoluteCN` 
 `--cores`            | `BPPARAM` | `runAbsoluteCN` 
 `--seed`             | | 
@@ -829,6 +857,7 @@ Argument name   | Corresponding PureCN argument | PureCN function
 `--rds`         | `file.rds` | `readCurationFile`   
 `--callable`    | `callable` | `callMutationBurden` 
 `--exclude`     | `exclude`  | `callMutationBurden` 
+`--keep-indels` | `fun.countMutation` | `callMutationBurden` 
 `--max-prior-somatic` | `max.prior.somatic`  | `callMutationBurden` 
 `--signatures` | | `deconstructSigs::whichSignatures` 
 `--signature-databases` | | `deconstructSigs::whichSignatures` 
@@ -838,4 +867,16 @@ Argument name   | Corresponding PureCN argument | PureCN function
 `--help -h`     | | 
 
 : (\#tab:dx) Dx
+
+Argument name   | Corresponding PureCN argument | PureCN function 
+----------------|-------------------------------|----------------
+`--in-file`     | | Callable regions, parsable by `rtracklayer::import`
+`--genome`      | `txdb` | `GenomicFeatures::cds` 
+`--exclude`     | | Regular expression matching gene symbols, or file parsable by `rtracklayer::import`
+`--out-file`    | | 
+`--version -v`  | | 
+`--force -f`    | | 
+`--help -h`     | | 
+
+: (\#tab:filtercallableloci) FilterCallableLoci
 

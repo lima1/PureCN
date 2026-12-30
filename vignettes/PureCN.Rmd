@@ -1110,7 +1110,11 @@ specify `sex="diploid"` in the `r Biocpkg("PureCN")` call.
 
 While `r Biocpkg("PureCN")` supports and models sub-clonal somatic copy number
 alterations, it currently assumes that the majority of alterations are
-mono-clonal. For most clinical samples, this is reasonable, but very
+mono-clonal. Since version 3.0.0, a segment is called sub-clonal when its mean
+log-ratio is better explained by a non-integer copy number than by any integer
+copy number, given the segment length and the segment-level noise
+(`segment.logr.sdev`); the prior probability of the sub-clonal state is
+estimated for each sample and capped at `max.non.clonal`. For most clinical samples, this is reasonable, but very
 heterogeneous samples are likely not possible to call without manual curation.
 Poly-genomic tumors are often called as high ploidy or low purity. The former
 usually happens when sub-clonal losses are called as 2 copies and mono-clonal
