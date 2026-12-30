@@ -3,6 +3,9 @@ Changes in version 3.0.0
 
 NEW FEATURES
 
+    o When all solutions exceed max.non.clonal, they are now kept and
+      flagged as POLYGENOMIC instead of runAbsoluteCN failing with an
+      error.
     o Copy numbers for chrX and chrY in male samples. Sex chromosomes are
       now segmented with all other chromosomes, but purity and ploidy are
       estimated from diploid chromosomes only. Sex chromosome segments
