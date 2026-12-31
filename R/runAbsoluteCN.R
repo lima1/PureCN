@@ -812,8 +812,8 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
             colnames(C.likelihood) <- c(test.num.copy, "Subclonal")
             sd.seg.orig <- sd.seg
             for (iter in seq_len(iterations)) {
-                flog.debug("Iteration %i, Purity %.2f, total ploidy %.2f, ploidy %.2f, likelihood %.3f, offset %.3f error %.3f",
-                    iter, p, total.ploidy,  weighted.mean(C, li), llik, mean(log.ratio.offset), sd.seg)
+                flog.debug("Iteration %i, Purity %.2f, total ploidy %.2f, ploidy %.2f, likelihood %.3f, offset %.3f error %.3f, w %.3f, attempt %i",
+                    iter, p, total.ploidy,  weighted.mean(C, li), llik, mean(log.ratio.offset), sd.seg, noise$w, attempt)
                 # test for convergence
                 if (abs(old.llik - llik) < 0.0001) {
                   cnt.llik.equal <- cnt.llik.equal + 1
@@ -825,7 +825,10 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
                 subclonal.f <- length(unlist(exon.lrs[subclonal])) / length(unlist(exon.lrs))
                 # should not happen, but sometimes does for very unlikely local optima.
                 if (subclonal.f > 0) flog.debug("Subclonal %.2f", subclonal.f)
-                if (subclonal.f > max.non.clonal + 0.1)
+                # not in the first iterations: purity and log-ratio offset are
+                # not converged yet and correct solutions often look highly
+                # sub-clonal temporarily
+                if (iter > 8 && subclonal.f > max.non.clonal + 0.1)
                   break
                 if (iter == 1)
                   log.ratio.offset <- .sampleOffsetFast(test.num.copy, seg, exon.lrs,
