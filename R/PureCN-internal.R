@@ -750,6 +750,33 @@ c(test.num.copy, round(opt.C))[i], prior.K, mapping.bias.ok, seg.id, min.variant
     -complexity*log(n)
 }
 
+# Removes solutions exceeding max.non.clonal.hard. Solutions exceeding
+# max.non.clonal are flagged, so that .rankResults puts them last. If all
+# solutions exceed the limit, keeps the least sub-clonal ones instead of
+# failing; they are flagged as POLYGENOMIC.
+.filterSubclonalSolutions <- function(results, max.non.clonal,
+                                      max.non.clonal.hard = max.non.clonal) {
+    if (!length(results)) return(results)
+    fsub <- vapply(results, function(sol) sol$fraction.subclonal, double(1))
+    if (anyNA(fsub)) .stopRuntimeError("NAs in fraction.subclonal.")
+    for (i in seq_along(results)) {
+        results[[i]]$exceeds.max.non.clonal <- fsub[i] > max.non.clonal
+    }
+    idxFailed <- fsub > max.non.clonal.hard
+    if (all(idxFailed)) {
+        flog.warn("All %i solutions exceed max.non.clonal (%.2f). Consider increasing it.",
+                  length(idxFailed), max.non.clonal.hard)
+        idxFailed <- fsub > min(fsub) + 0.1
+    }
+    if (sum(idxFailed)) {
+        tmp <- sapply(which(idxFailed), function(i) paste0(results[[i]]$purity,
+            "/", round(results[[i]]$ploidy, digits = 2)))
+        flog.info("Skipping %i solutions exceeding max.non.clonal (%.2f): %s (purity/tumor ploidy)",
+                  sum(idxFailed), max.non.clonal.hard, paste(tmp, collapse = ", "))
+    }
+    results[which(!idxFailed)]
+}
+
 .rankResults <- function(results) {
     if (length(results) < 1) return(results)  
     complexity <- .calcComplexityCopyNumber(results) 

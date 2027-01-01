@@ -438,23 +438,26 @@ test_that("Issue 192 is fixed", {
     "Seqlevels missing in provided segmentation")
 })
 
-
 test_that("Solutions are kept when all exceed max.non.clonal", {
-    data(purecn.example.output)
-    normal.coverage.file <- system.file("extdata", "example_normal.txt.gz",
-        package = "PureCN")
-    tumor.coverage.file <- system.file("extdata", "example_tumor.txt.gz",
-        package = "PureCN")
-    vcf.file <- system.file("extdata", "example.vcf.gz", package = "PureCN")
-    expect_message(ret <- runAbsoluteCN(
-        normal.coverage.file = normal.coverage.file,
-        tumor.coverage.file = tumor.coverage.file, vcf.file = vcf.file,
-        candidates = purecn.example.output$candidates, genome = "hg19",
-        max.non.clonal = 0.005, max.candidate.solutions = 2,
-        test.purity = seq(0.3, 0.7, by = 0.05), min.ploidy = 1.5,
-        max.ploidy = 2.4), "exceed max.non.clonal")
-    expect_gt(length(ret$results), 0)
-    expect_true(all(vapply(ret$results, function(x)
-        x$fraction.subclonal > 0.005, logical(1))))
-    expect_match(ret$results[[1]]$flag_comment, "POLYGENOMIC")
+    sol <- function(p, f) list(purity = p, ploidy = 2, fraction.subclonal = f,
+        seg = data.frame(size = 1, C = 2, num.mark = 1))
+    results <- list(sol(0.3, 0.45), sol(0.5, 0.3), sol(0.7, 0.35))
+    expect_message(ret <- PureCN:::.filterSubclonalSolutions(results, 0.2),
+        "exceed max.non.clonal")
+    expect_equal(vapply(ret, function(x) x$purity, double(1)), c(0.5, 0.7))
+    expect_true(all(vapply(ret, function(x) x$exceeds.max.non.clonal, logical(1))))
+    # hard limit keeps solutions up to it, flagged
+    results <- list(sol(0.3, 0.1), sol(0.5, 0.3), sol(0.7, 0.6))
+    ret <- PureCN:::.filterSubclonalSolutions(results, 0.2, 0.5)
+    expect_equal(vapply(ret, function(x) x$purity, double(1)), c(0.3, 0.5))
+    expect_equal(vapply(ret, function(x) x$exceeds.max.non.clonal, logical(1)),
+        c(FALSE, TRUE))
+    ret <- PureCN:::.filterSubclonalSolutions(results, 0.2)
+    expect_equal(length(ret), 1)
+    # flagged solutions are ranked last
+    ret <- lapply(list(sol(0.5, 0.3), sol(0.3, 0.1)), function(x) {
+        x$log.likelihood <- if (x$purity > 0.4) 0 else -10; x })
+    ret[[1]]$exceeds.max.non.clonal <- TRUE
+    ret[[2]]$exceeds.max.non.clonal <- FALSE
+    expect_equal(PureCN:::.rankResults(ret)[[1]]$purity, 0.3)
 })

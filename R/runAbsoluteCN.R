@@ -1080,8 +1080,6 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
         flog.info("Skipping %i solutions that converged to the same optima.",
                   nBefore - length(results))
     }
-    for (i in seq_along(results)) results[[i]]$exceeds.max.non.clonal <-
-        results[[i]]$fraction.subclonal > max.non.clonal
     # EXPERIMENTAL (option PureCN.enforce.ploidy): remove solutions whose
     # final tumor ploidy is outside [min.ploidy, max.ploidy], unless all are
     if (isTRUE(getOption("PureCN.enforce.ploidy", FALSE)) && length(results)) {
@@ -1094,23 +1092,8 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
             results <- results[!idxPloidy]
         }
     }
-    idxFailed <- vapply(results, function(sol)
-                        sol$fraction.subclonal > max.non.clonal.hard, logical(1))
-    if (sum(is.na(idxFailed))) .stopRuntimeError("NAs in fraction.subclonal.")
-    if (length(idxFailed) && all(idxFailed)) {
-        # keep the least sub-clonal solutions of highly sub-clonal samples
-        # instead of failing; they are flagged as POLYGENOMIC
-        flog.warn("All %i solutions exceed max.non.clonal (%.2f). Consider increasing it.",
-                  length(idxFailed), max.non.clonal.hard)
-        fsub <- vapply(results, function(sol) sol$fraction.subclonal, double(1))
-        idxFailed <- fsub > min(fsub) + 0.1
-    }
-    if (sum(idxFailed)) {
-        tmp <- sapply(which(idxFailed), function(i) paste0(results[[i]]$purity, "/", round(results[[i]]$ploidy, digits = 2)))
-        flog.info("Skipping %i solutions exceeding max.non.clonal (%.2f): %s (purity/tumor ploidy)",
-                  sum(idxFailed), max.non.clonal.hard, paste(tmp, collapse=", "))
-    }
-    results <- results[which(!idxFailed)]
+    results <- .filterSubclonalSolutions(results, max.non.clonal,
+        max.non.clonal.hard)
 
     # fit SNVs
     if (!is.null(vcf.file) && .countVariants(vcf) < min.variants) {
