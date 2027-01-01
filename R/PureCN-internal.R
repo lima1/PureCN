@@ -762,6 +762,9 @@ c(test.num.copy, round(opt.C))[i], prior.K, mapping.bias.ok, seg.id, min.variant
         results[[i]]$total.log.likelihood <- results[[i]]$total.log.likelihood + complexity[i]
     }
     idx.opt <- order(sapply(results, function(z) z$total.log.likelihood), decreasing = TRUE)
+    # solutions exceeding max.non.clonal (option PureCN.keep.subclonal) last
+    exceeds <- vapply(results, function(z) isTRUE(z$exceeds.max.non.clonal), logical(1))
+    idx.opt <- idx.opt[order(exceeds[idx.opt])]
     
     results <- results[idx.opt]
     

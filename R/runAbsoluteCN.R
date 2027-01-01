@@ -337,6 +337,13 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
         iterations, min.gof, model.homozygous, interval.file, log.ratio.calibration,
         test.num.copy, max.mapping.bias)
 
+    # EXPERIMENTAL (option PureCN.keep.subclonal): keep solutions exceeding
+    # max.non.clonal up to this sub-clonal fraction (hard limit, e.g. 0.5),
+    # flagged and ranked after all others, instead of removing them
+    keep.subclonal <- getOption("PureCN.keep.subclonal", NULL)
+    max.non.clonal.hard <- if (is.numeric(keep.subclonal))
+        max(keep.subclonal, max.non.clonal) else max.non.clonal
+
     test.num.copy <- sort(test.num.copy)
 
     if (!is.null(BPPARAM) && !requireNamespace("BiocParallel", quietly = TRUE)) {
@@ -732,7 +739,8 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
     } else {
         candidate.solutions <- .optimizeGrid(.get2DPurityGrid(test.purity),
             min.ploidy, max.ploidy, test.num.copy = test.num.copy,
-            exon.lrs, seg, sd.seg, li, max.exon.ratio, max.non.clonal, BPPARAM)
+            exon.lrs, seg, sd.seg, li, max.exon.ratio,
+            max(max.non.clonal, max.non.clonal.hard - 0.1), BPPARAM)
 
         # if we have > 20 somatic mutations, we can try estimating purity based on
         # allelic fractions and assuming diploid genomes.
@@ -775,7 +783,13 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
             p <- candidate.solutions$candidates$purity[cpi]
             # optimize purity within +/- 0.2 in the first attempt, then just
             # try to match the ploidy
-            idxLocal <- which(abs(test.purity-p) < (0.1+attempt/10))
+            # EXPERIMENTAL (option PureCN.purity.window): fixed half-width of
+            # the purity range sampled around the candidate, instead of one
+            # that widens with each attempt (0.1 + attempt/10)
+            purity.window <- getOption("PureCN.purity.window", NULL)
+            idxLocal <- if (is.null(purity.window))
+                which(abs(test.purity-p) < (0.1+attempt/10)) else
+                which(abs(test.purity-p) < purity.window + 1e-8)
             test.purity.local <- test.purity[idxLocal]
             prior.purity.local <- prior.purity[idxLocal]
 
@@ -805,7 +819,7 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
                 # not in the first iterations: purity and log-ratio offset are
                 # not converged yet and correct solutions often look highly
                 # sub-clonal temporarily
-                if (iter > 8 && subclonal.f > max.non.clonal + 0.1)
+                if (iter > 8 && subclonal.f > max(max.non.clonal + 0.1, max.non.clonal.hard))
                   break
                 if (iter == 1)
                   log.ratio.offset <- .sampleOffsetFast(test.num.copy, seg, exon.lrs,
@@ -1066,21 +1080,35 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
         flog.info("Skipping %i solutions that converged to the same optima.",
                   nBefore - length(results))
     }
+    for (i in seq_along(results)) results[[i]]$exceeds.max.non.clonal <-
+        results[[i]]$fraction.subclonal > max.non.clonal
+    # EXPERIMENTAL (option PureCN.enforce.ploidy): remove solutions whose
+    # final tumor ploidy is outside [min.ploidy, max.ploidy], unless all are
+    if (isTRUE(getOption("PureCN.enforce.ploidy", FALSE)) && length(results)) {
+        pl <- vapply(results, function(sol) sol$ploidy, double(1))
+        idxPloidy <- pl < min.ploidy | pl > max.ploidy
+        if (any(idxPloidy) && !all(idxPloidy)) {
+            flog.info("Skipping %i solutions with tumor ploidy outside [%.1f, %.1f]: %s",
+                sum(idxPloidy), min.ploidy, max.ploidy,
+                paste(round(pl[idxPloidy], 2), collapse = ", "))
+            results <- results[!idxPloidy]
+        }
+    }
     idxFailed <- vapply(results, function(sol)
-                        sol$fraction.subclonal > max.non.clonal, logical(1))
+                        sol$fraction.subclonal > max.non.clonal.hard, logical(1))
     if (sum(is.na(idxFailed))) .stopRuntimeError("NAs in fraction.subclonal.")
     if (length(idxFailed) && all(idxFailed)) {
         # keep the least sub-clonal solutions of highly sub-clonal samples
         # instead of failing; they are flagged as POLYGENOMIC
         flog.warn("All %i solutions exceed max.non.clonal (%.2f). Consider increasing it.",
-                  length(idxFailed), max.non.clonal)
+                  length(idxFailed), max.non.clonal.hard)
         fsub <- vapply(results, function(sol) sol$fraction.subclonal, double(1))
         idxFailed <- fsub > min(fsub) + 0.1
     }
     if (sum(idxFailed)) {
         tmp <- sapply(which(idxFailed), function(i) paste0(results[[i]]$purity, "/", round(results[[i]]$ploidy, digits = 2)))
         flog.info("Skipping %i solutions exceeding max.non.clonal (%.2f): %s (purity/tumor ploidy)",
-                  sum(idxFailed), max.non.clonal, paste(tmp, collapse=", "))
+                  sum(idxFailed), max.non.clonal.hard, paste(tmp, collapse=", "))
     }
     results <- results[which(!idxFailed)]
 
