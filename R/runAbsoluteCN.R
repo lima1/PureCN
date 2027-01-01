@@ -1070,11 +1070,12 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
                         sol$fraction.subclonal > max.non.clonal, logical(1))
     if (sum(is.na(idxFailed))) .stopRuntimeError("NAs in fraction.subclonal.")
     if (length(idxFailed) && all(idxFailed)) {
-        # keep all solutions of highly sub-clonal samples instead of failing;
-        # they are flagged as POLYGENOMIC
+        # keep the least sub-clonal solutions of highly sub-clonal samples
+        # instead of failing; they are flagged as POLYGENOMIC
         flog.warn("All %i solutions exceed max.non.clonal (%.2f). Consider increasing it.",
                   length(idxFailed), max.non.clonal)
-        idxFailed[] <- FALSE
+        fsub <- vapply(results, function(sol) sol$fraction.subclonal, double(1))
+        idxFailed <- fsub > min(fsub) + 0.1
     }
     if (sum(idxFailed)) {
         tmp <- sapply(which(idxFailed), function(i) paste0(results[[i]]$purity, "/", round(results[[i]]$ploidy, digits = 2)))
