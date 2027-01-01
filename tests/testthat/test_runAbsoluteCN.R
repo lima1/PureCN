@@ -461,3 +461,13 @@ test_that("Solutions are kept when all exceed max.non.clonal", {
     ret[[2]]$exceeds.max.non.clonal <- FALSE
     expect_equal(PureCN:::.rankResults(ret)[[1]]$purity, 0.3)
 })
+
+test_that("Goodness-of-fit ignores flagged variants", {
+    po <- data.frame(ML.AR = c(0.5, 0.5, 0.43), AR.ADJUSTED = c(0.5, 0.5, 1),
+        FLAGGED = c(FALSE, FALSE, TRUE))
+    expect_equal(PureCN:::.getGoF(list(SNV.posterior = list(posteriors = po))), 1)
+    po$FLAGGED <- NULL
+    expect_lt(PureCN:::.getGoF(list(SNV.posterior = list(posteriors = po))), 0.1)
+    po$FLAGGED <- TRUE
+    expect_equal(PureCN:::.getGoF(list(SNV.posterior = list(posteriors = po))), 0)
+})

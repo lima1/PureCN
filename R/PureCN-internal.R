@@ -101,6 +101,9 @@ c(test.num.copy, round(opt.C))[i], prior.K, mapping.bias.ok, seg.id, min.variant
     if (snv.model == "betabin") {
         .dbeta <- function(x, shape1, shape2, log, size, rho) {
             prob <- ((shape1-1)/(shape1+shape2-2))
+            # an observed allelic fraction of 1 (common after mapping bias
+            # correction) would give zero likelihood to all states
+            prob <- pmin(pmax(prob, 0.5 / size), 1 - 0.5 / size)
             dbetabinom(x = round(x * size),prob = prob, 
                 size = size, rho = rho, log = TRUE)
          }
@@ -512,6 +515,11 @@ c(test.num.copy, round(opt.C))[i], prior.K, mapping.bias.ok, seg.id, min.variant
 .getGoF <- function(result) {
     if (is.null(result$SNV.posterior)) return(0)
     r <- result$SNV.posterior$posteriors
+    # ignore flagged variants, as in the SNV log-likelihood. Variants with
+    # zero likelihood in all states are flagged and otherwise end up as
+    # somatic (first state) with a large allelic fraction error.
+    if (!is.null(r$FLAGGED)) r <- r[!r$FLAGGED, , drop = FALSE]
+    if (!nrow(r)) return(0)
     e <- (r$ML.AR-r$AR.ADJUSTED)^2
     maxDist <- 0.2^2
     r2 <- max(1-mean(e,na.rm=TRUE)/maxDist,0)

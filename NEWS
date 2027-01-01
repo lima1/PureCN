@@ -48,6 +48,14 @@ BUGFIXES
     o calculateMappingBiasGatk4 (NormalDB.R --normal-panel) can read
       GenomicsDB workspaces created by GATK 4.5 and later, which store
       numbers in vidmap.json and callset.json as strings (#394).
+    o With model = "betabin", variants with an allelic fraction of 1
+      after mapping bias correction (common for germline SNPs in LOH at
+      high purity) had zero likelihood in all states. They were flagged
+      and ignored in the SNV log-likelihood and reported as somatic.
+    o The goodness-of-fit ignores flagged variants, as the SNV
+      log-likelihood does. Before, the variants above were counted as
+      badly fit somatic mutations, so correct solutions often had a poor
+      GoF, were flagged POOR GOF and skipped post-optimization.
 
 
 Changes in version 2.16.0
