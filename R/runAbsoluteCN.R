@@ -777,8 +777,12 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
     .optimizeSolution <- function(cpi) {
         max.attempts <- 4
         attempt <- 0
+        # sd.seg is sampled below; each attempt starts from the original estimate,
+        # not from the one sampled in the previous attempt (which can only grow)
+        sd.seg.start <- sd.seg
         while (attempt < max.attempts) {
             attempt <- attempt + 1
+            sd.seg <- sd.seg.start
             total.ploidy <- candidate.solutions$candidates$ploidy[cpi]
             p <- candidate.solutions$candidates$purity[cpi]
             # optimize purity within +/- 0.2 in the first attempt, then just
