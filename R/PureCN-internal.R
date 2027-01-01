@@ -658,7 +658,10 @@ c(test.num.copy, round(opt.C))[i], prior.K, mapping.bias.ok, seg.id, min.variant
                 log.ratio.offset, max.exon.ratio, sd.seg, dt, b, D, test.num.copy))
             subclonal <- vapply(llik.all, which.max, double(1)) == 1
             subclonal.f <- length(unlist(exon.lrs[subclonal]))/length(unlist(exon.lrs))
-            if (subclonal.f > max.non.clonal) return(-Inf)
+            # same tolerance as in the optimization: purity and log-ratio
+            # offset are not fitted yet, so correct solutions can look more
+            # sub-clonal here than after optimization
+            if (subclonal.f > max.non.clonal + 0.1) return(-Inf)
             sum(vapply(llik.all, max, double(1)))
         })
     }
