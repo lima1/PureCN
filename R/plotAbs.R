@@ -690,7 +690,7 @@ col.snps = "#257de0", col.chr.shading = "#f3f3f3", ...) {
             cellFractions <- seq(0.01, 1, 0.01)
             power <- sapply(cellFractions, function(pw)
                 calculatePowerDetectSomatic(mean(r$depth, na.rm = TRUE),
-                    purity = purity, ploidy = ploidy, cell.fraction = pw,
+                    purity = purity, ploidy = max(ploidy, 1), cell.fraction = pw,
                     error = 10^(-mbqs / 10), verbose = FALSE)$power)
             if (max(power) > 0.8) {
                 minFraction <- cellFractions[which(power > 0.8)[1]]
