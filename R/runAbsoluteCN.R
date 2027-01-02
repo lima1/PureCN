@@ -774,7 +774,8 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
 
     simulated.annealing <- TRUE
 
-    .optimizeSolution <- function(cpi) {
+    .optimizeSolution <- function(cpi,
+        purity.window = getOption("PureCN.purity.window", NULL)) {
         max.attempts <- 4
         attempt <- 0
         # sd.seg is sampled below; each attempt starts from the original estimate,
@@ -790,7 +791,6 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
             # EXPERIMENTAL (option PureCN.purity.window): fixed half-width of
             # the purity range sampled around the candidate, instead of one
             # that widens with each attempt (0.1 + attempt/10)
-            purity.window <- getOption("PureCN.purity.window", NULL)
             idxLocal <- if (is.null(purity.window))
                 which(abs(test.purity-p) < (0.1+attempt/10)) else
                 which(abs(test.purity-p) < purity.window + 1e-8)
@@ -1072,6 +1072,29 @@ runAbsoluteCN <- function(normal.coverage.file = NULL,
     } else {
         results <- BiocParallel::bplapply(seq_len(nrow(candidate.solutions$candidates)), 
                                           .optimizeSolution, BPPARAM = BPPARAM)
+    }
+    # EXPERIMENTAL (option PureCN.window.fallback): solutions that ended at
+    # the edge of the fixed purity window (option PureCN.purity.window) are
+    # optimized again with the widening window. Both are kept unless they
+    # converge to the same optimum; the total likelihood including variants
+    # then ranks them.
+    purity.window <- getOption("PureCN.purity.window", NULL)
+    if (!is.null(purity.window) && isTRUE(getOption("PureCN.window.fallback", FALSE))) {
+        atEdge <- vapply(results, function(sol) abs(sol$purity -
+            candidate.solutions$candidates$purity[sol$candidate.id]) >=
+            purity.window - 0.005, logical(1))
+        if (any(atEdge)) {
+            flog.info("Optimizing %i solutions at the purity window edge again with a wider window...",
+                sum(atEdge))
+            ids <- vapply(results[atEdge], function(sol) sol$candidate.id, integer(1))
+            wide <- if (is.null(BPPARAM)) {
+                lapply(ids, .optimizeSolution, purity.window = NULL)
+            } else {
+                BiocParallel::bplapply(ids, .optimizeSolution,
+                    purity.window = NULL, BPPARAM = BPPARAM)
+            }
+            results <- c(results, wide)
+        }
     }
     # rank and then delete lower ranked similar solution
     results <- .rankResults(results)

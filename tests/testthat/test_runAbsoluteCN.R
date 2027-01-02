@@ -471,3 +471,19 @@ test_that("Goodness-of-fit ignores flagged variants", {
     po$FLAGGED <- TRUE
     expect_equal(PureCN:::.getGoF(list(SNV.posterior = list(posteriors = po))), 0)
 })
+
+test_that("Solutions at the purity window edge are optimized again", {
+    old <- options(PureCN.purity.window = 0.1, PureCN.window.fallback = TRUE)
+    on.exit(options(old))
+    set.seed(123)
+    ret <- runAbsoluteCN(normal.coverage.file = normal.coverage.file,
+        tumor.coverage.file = tumor.coverage.file, vcf.file = vcf.file,
+        sampleid = "LIB-02252e4", genome = "hg19", plot.cnv = FALSE,
+        max.candidate.solutions = 4, test.purity = seq(0.3, 0.7, by = 0.01))
+    expect_equal(ret$results[[1]]$purity, 0.65, tolerance = 0.1)
+    # at least one solution moved further than the fixed window
+    cd <- ret$candidates$candidates
+    moved <- vapply(ret$results, function(x)
+        abs(x$purity - cd$purity[x$candidate.id]), double(1))
+    expect_true(max(moved) > 0.1)
+})
